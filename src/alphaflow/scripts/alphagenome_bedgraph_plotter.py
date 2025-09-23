@@ -461,14 +461,14 @@ class SpliceSiteTrackGenerator(BaseTrackGenerator):
 
         return generated_files
 
-    def _generate_reference_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> Path:
+    def _generate_reference_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> str:
         """Generate reference sequence track."""
         ref_series = self._get_values_array(scores.reference.splice_sites.values, index)
         return self.writer.write_bedgraph(
             variant, interval, ref_series, track_name, 'splice_sites', ontology, 'reference'
         )
 
-    def _generate_alternate_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> Path:
+    def _generate_alternate_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> str:
         """Generate alternate sequence track with indel realignment."""
         alt_raw = [val[index] for val in scores.alternate.splice_sites.values]
         alt_series = self._process_track_values(variant, interval, alt_raw)
@@ -476,7 +476,7 @@ class SpliceSiteTrackGenerator(BaseTrackGenerator):
             variant, interval, alt_series, track_name, 'splice_sites', ontology, 'alternate'
         )
 
-    def _generate_delta_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> Path:
+    def _generate_delta_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> str:
         """Generate delta (difference) track."""
         ref_series = self._get_values_array(scores.reference.splice_sites.values, index)
         alt_raw = [val[index] for val in scores.alternate.splice_sites.values]

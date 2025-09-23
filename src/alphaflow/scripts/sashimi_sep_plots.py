@@ -447,7 +447,7 @@ if __name__ == '__main__':
         default='/Users/johass/PycharmProjects/cpg-flow-seqr-loader/src/test_out_sashimi_blood',
     )
     parser.add_argument('--ontology', help='Ontology term to use for scoring', default=['UBERON:0001134'], nargs='+')
-    parser.add_argument('--api_key', help='API key to authenticate', default='AIzaSyDYx7VMDPepU7qeJOm7i-AVm9GsrV-BbW8')
+    parser.add_argument('--api_key', help='API key to authenticate',required=True)
 
     args = parser.parse_args()
     main(input_variants=args.i, output_root=args.out, ontology=args.ontology, api_key=args.api_key)
