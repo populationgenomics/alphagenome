@@ -18,6 +18,7 @@ Required TSV columns: CHROM, POS, REF, ALT
 # ruff: noqa: PD011, PLR0915, ARG002
 
 import io
+import os
 import json
 import multiprocessing as mp
 from argparse import ArgumentParser
@@ -31,8 +32,9 @@ import pandas as pd
 from alphagenome.data import genome
 from alphagenome.models import dna_client, variant_scorers
 from cloudpathlib.anypath import to_anypath
-
 # Load from JSON file
+
+os.environ['CLOUDPATHLIB_FORCE_OVERWRITE_FROM_CLOUD'] = '1'
 with open('src/ontology_to_biosample_mapping.json') as file:
     ontology_to_biosample = json.load(file)
 
