@@ -33,7 +33,7 @@ from alphagenome.models import dna_client, variant_scorers
 from cloudpathlib.anypath import to_anypath
 
 # Load from JSON file
-with open('src/ontology_to_biosample_mapping.json') as file:
+with open('/Users/johass/PycharmProjects/alphagenome/src/ontology_to_biosample_mapping.json') as file:
     ontology_to_biosample = json.load(file)
 
 
@@ -660,12 +660,12 @@ def main(var_file: str, output_root: str, ontologies: list[str], organization: s
 
     print(f'Loaded {len(variants)} variants from {var_file!s}.')
     print(f'Using ontology terms: {ontologies!s} with threshold {THRESHOLD}.')
-
     # Initialize counters and lists
     sig_results_counter = 0
     sig_var_counter_dict: dict[tuple[str, int], int] = {}
-    intervals_to_score = []
-    vars_to_score = []
+
+    # Create DataFrame to store variants to score
+    variants_df = pd.DataFrame(columns=['interval', 'variant', 'ontology'])
 
     # Parse organization mode
     try:
@@ -686,15 +686,17 @@ def main(var_file: str, output_root: str, ontologies: list[str], organization: s
             [variant_scores],
             match_gene_strand=True,
         )
-
-        filtered_scores = tidied_scores[tidied_scores['raw_score'].values >= THRESHOLD]
+        filtered_scores = tidied_scores[
+            (tidied_scores['ontology_curie'].isin(ontologies)) &
+            (tidied_scores['raw_score'].values >= THRESHOLD)
+            ]
 
         # If there are no scores above the threshold, skip to the next variant
         if filtered_scores.empty:
             print(f'No scores above threshold for variant {var}.')
             continue
 
-            # Track significant results
+        # Track significant results
         key = (var.chromosome, var.position)
         sig_var_counter_dict[key] = sig_var_counter_dict.get(key, 0) + 1
         sig_results_counter += 1
@@ -704,16 +706,22 @@ def main(var_file: str, output_root: str, ontologies: list[str], organization: s
         else:
             significant_results = pd.concat([significant_results, filtered_scores], ignore_index=True)
 
-        intervals_to_score.append(interval)
-        vars_to_score.append(var)
+        # Create rows for each ontology-variant combination
+        for ontology in filtered_scores['ontology_curie'].unique():
+            new_row = pd.DataFrame({
+                'interval': [interval],
+                'variant': [var],
+                'ontology': [ontology]
+            })
+            variants_df = pd.concat([variants_df, new_row], ignore_index=True)
 
-    if not intervals_to_score or not vars_to_score:
+    if variants_df.empty:
         print('No variants to score after filtering. Exiting.')
         return None
 
     # Process each ontology
     all_generated_files = []
-    BATCH_SIZE = 30
+    BATCH_SIZE = 10
 
     for ontology in ontologies:
         # Initialize track generation components
@@ -723,13 +731,22 @@ def main(var_file: str, output_root: str, ontologies: list[str], organization: s
         junction_track_generator = JunctionTrackGenerator(bedgraph_writer)
         usage_track_generator = SpliceSiteUsageTrackGenerator(bedgraph_writer)
 
-        # Process variants in batches of 30
-        ontology_files = []
-        for batch_start in range(0, len(intervals_to_score), BATCH_SIZE):
-            batch_end = min(batch_start + BATCH_SIZE, len(intervals_to_score))
-            batch_intervals = intervals_to_score[batch_start:batch_end]
-            batch_variants = vars_to_score[batch_start:batch_end]
+        # Filter variants for this specific ontology
+        ontology_variants = variants_df[variants_df['ontology'] == ontology]
 
+        if ontology_variants.empty:
+            print(f'No variants for ontology {ontology}. Skipping.')
+            continue
+
+        # Process variants in batches
+        ontology_files = []
+        intervals_list = ontology_variants['interval'].tolist()
+        variants_list = ontology_variants['variant'].tolist()
+
+        for batch_start in range(0, len(intervals_list), BATCH_SIZE):
+            batch_end = min(batch_start + BATCH_SIZE, len(intervals_list))
+            batch_intervals = intervals_list[batch_start:batch_end]
+            batch_variants = variants_list[batch_start:batch_end]
             print(
                 f'Processing batch {batch_start // BATCH_SIZE + 1}: variants {batch_start + 1}-{batch_end} for ontology {ontology}'
             )
