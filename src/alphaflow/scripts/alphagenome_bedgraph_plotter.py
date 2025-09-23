@@ -122,6 +122,12 @@ class BedGraphWriter:
 
     def get_output_path(self, variant, track_name: str, track_type: str, ontology: str, output_type: str) -> str:
         """Determine output path based on organization mode and output type."""
+        def replace_spaces(text) -> str:
+            """Replace spaces with underscores in text."""
+            if text is None:
+                return "unknown"
+            return str(text).replace(' ', '_')
+
         dir_mappings = {
             'rna_seq': 'RNAseq',
             'splice_sites': 'splice_sites',
@@ -131,31 +137,31 @@ class BedGraphWriter:
 
         if self.organization_mode == OrganizationMode.BY_VARIANT:
             # Group by sample (variant)
-            variant_dir = f"{self.bedgraph_dir}/{variant!s}"
-            ontology_dir_name = f'{ontology}:{ontology_to_biosample[ontology]}'
+            variant_dir = f"{self.bedgraph_dir}/{replace_spaces(variant)}"
+            ontology_dir_name = f'{replace_spaces(ontology)}:{replace_spaces(ontology_to_biosample.get(ontology, "unknown"))}'
             ontology_dir = f"{variant_dir}/{ontology_dir_name}"
-            specific_dir = f"{ontology_dir}/{dir_mappings.get(output_type, output_type)}"
+            specific_dir = f"{ontology_dir}/{replace_spaces(dir_mappings.get(output_type, output_type))}"
 
             if output_type == 'junctions':
-                filename = f'{track_type}_{track_name}.bed'
+                filename = f'{replace_spaces(track_type)}_{replace_spaces(track_name)}.bed'
             else:
                 filename = (
-                    f'{output_type}_{track_type}_{track_name}.bedgraph'
+                    f'{output_type}_{replace_spaces(track_type)}_{replace_spaces(track_name)}.bedgraph'
                     if output_type == 'rna_seq'
-                    else f'{track_type}_{track_name}.bedgraph'
+                    else f'{replace_spaces(track_type)}_{replace_spaces(track_name)}.bedgraph'
                 )
             return f"{specific_dir}/{filename}"
 
         # BY_TRACK_TYPE
-        track_type_dir = f"{self.bedgraph_dir}/{track_type}"
+        track_type_dir = f"{self.bedgraph_dir}/{replace_spaces(track_type)}"
 
         if output_type == 'junctions':
-            filename = f'{variant!s}_junctions_{track_name}.bed'
+            filename = f'{replace_spaces(variant)}_junctions_{replace_spaces(track_name)}.bed'
         else:
             filename = (
-                f'{variant!s}_RNA_{track_name}.bedgraph'
+                f'{replace_spaces(variant)}_RNA_{replace_spaces(track_name)}.bedgraph'
                 if output_type == 'rna_seq'
-                else f'{variant!s}_{track_name}.bedgraph'
+                else f'{replace_spaces(variant)}_{replace_spaces(track_name)}.bedgraph'
             )
         return f"{track_type_dir}/{filename}"
 
