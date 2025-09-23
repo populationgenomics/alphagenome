@@ -32,6 +32,7 @@ import pandas as pd
 from alphagenome.data import genome
 from alphagenome.models import dna_client, variant_scorers
 from cloudpathlib.anypath import to_anypath
+from google.cloud import secretmanager
 # Load from JSON file
 
 os.environ['CLOUDPATHLIB_FORCE_OVERWRITE_FROM_CLOUD'] = '1'
@@ -51,7 +52,16 @@ class OrganizationMode(Enum):
 
 
 THRESHOLD = 0.01
-api_key='AIzaSyDYx7VMDPepU7qeJOm7i-AVm9GsrV-BbW8'
+client = secretmanager.SecretManagerServiceClient()
+
+# Build the resource name of the secret version
+name = f"projects/1051897107465/secrets/alphagenome_api_key/versions/latest"
+request = {"name": name}
+# Access the secret version
+response = client.access_secret_version(request=request)
+
+# Return the secret payload as a string
+api_key=response.payload.data.decode("UTF-8")
 
 def load_variants_table(path: str) -> list[genome.Variant]:
     """Load variants from a TSV file.
