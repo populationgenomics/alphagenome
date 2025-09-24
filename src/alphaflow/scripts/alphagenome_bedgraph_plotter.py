@@ -35,7 +35,6 @@ from cloudpathlib.anypath import to_anypath
 from google.cloud import secretmanager
 # Load from JSON file
 
-os.environ['CLOUDPATHLIB_FORCE_OVERWRITE_FROM_CLOUD'] = '1'
 with open('src/ontology_to_biosample_mapping.json') as file:
     ontology_to_biosample = json.load(file)
 
@@ -740,7 +739,6 @@ def main(var_file: str, output_root: str, ontologies: list[str], organization: s
     # Process each ontology
     all_generated_files = []
     BATCH_SIZE = 10
-
     for ontology in ontologies:
         # Initialize track generation components
         bedgraph_writer = BedGraphWriter(var_file, output_root, ontology, org_mode)
@@ -751,6 +749,7 @@ def main(var_file: str, output_root: str, ontologies: list[str], organization: s
 
         # Filter variants for this specific ontology
         ontology_variants = variants_df[variants_df['ontology'] == ontology]
+        ontology_variants = ontology_variants.drop_duplicates(subset=['variant'], keep='first')
 
         if ontology_variants.empty:
             print(f'No variants for ontology {ontology}. Skipping.')
