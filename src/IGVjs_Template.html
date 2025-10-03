@@ -1,0 +1,433 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>TGG-style IGV Viewer (single-file)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/igv/dist/igv.min.css" />
+  <style>
+    html, body { height: 100%; margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; }
+    header { padding:12px; background:#0f172a; color: #fff; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+    header input, header button, header select { font-size: 14px; padding:6px; }
+    #controls { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    #leftPanel { width: 380px; padding:12px; background:#f7fafc; box-sizing:border-box; height: calc(100vh - 56px); overflow:auto; border-right: 1px solid #e2e8f0; }
+    #viewerWrap { flex:1; display:flex; flex-direction:column; height: calc(100vh - 56px); }
+    #igv { flex: 1 1 auto; min-height:300px; }
+    .panel-section { margin-bottom:12px; }
+    textarea { width:100%; height:120px; box-sizing:border-box; font-family: monospace; font-size:12px; }
+    label { display:block; margin-bottom:6px; font-weight:600; color:#0f172a; }
+    .btn { background:#2563eb; color:white; border:none; padding:8px 10px; border-radius:6px; cursor:pointer; }
+    .btn.secondary { background:#e2e8f0; color:#0f172a; }
+    .muted { color:#475569; font-size:13px; }
+    .track-list { font-size:13px; margin-top:8px; }
+    .track-item { padding:6px 8px; border-radius:6px; background:#fff; margin-bottom:6px; border:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; }
+    .small { font-size:12px; padding:6px; }
+    .success { color: #064e3b; }
+    .error { color:#b91c1c; }
+  </style>
+</head>
+<body>
+  <header>
+    <div style="font-weight:700">TGG-style IGV Viewer</div>
+    <div style="color:#9ca3af">— single-file demo (replace placeholders with your bucket/manifest)</div>
+  </header>
+
+  <div style="display:flex; height: calc(100vh - 56px);">
+    <div id="leftPanel">
+      <div class="panel-section">
+        <label for="locus">Locus</label>
+        <div style="display:flex; gap:8px;">
+          <input id="locus" value="chr15:92835700-93151124" />
+          <button id="go" class="btn small">Go</button>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <label>Load tracks from newline-separated URLs (public)</label>
+        <textarea id="urls" placeholder="https://.../sample.bw\nhttps://.../sample.vcf.gz"></textarea>
+        <div style="display:flex; gap:8px; margin-top:8px;">
+          <button id="loadUrlList" class="btn">Load URLs</button>
+          <button id="clearUrls" class="btn secondary">Clear</button>
+        </div>
+        <div class="muted" style="margin-top:8px;">Supported: .bam (with .bai), .vcf.gz (with .tbi), .bw/.bigwig, .bed, .bed.gz (with .tbi)</div>
+      </div>
+
+      <div class="panel-section">
+        <label>Load from GCS prefix (gs://bucket/path/) — placeholder behavior</label>
+        <input id="gcsPrefix" placeholder="gs://my-bucket/path/to/tracks/" />
+        <div style="display:flex; gap:8px; margin-top:8px;">
+          <input id="gcsApiKey" placeholder="Optional: Google API key (for private listing)" style="flex:1" />
+          <button id="listGcs" class="btn">List & Load</button>
+        </div>
+        <div class="muted" style="margin-top:8px;">
+          Notes: listing uses the Google Cloud Storage JSON API: <code>https://storage.googleapis.com/storage/v1/b/&lt;bucket&gt;/o?prefix=&lt;prefix&gt;</code>.
+          Public buckets will list without a key. Private buckets require an API key or authenticated proxy (not recommended from browser).
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <label>Or upload local files</label>
+        <input type="file" id="localFiles" multiple />
+        <div class="muted" style="margin-top:8px;">Select files together (e.g., sample.bam + sample.bam.bai). Large files may be slow.</div>
+      </div>
+
+      <div class="panel-section">
+        <label>Loaded tracks</label>
+        <div id="trackList" class="track-list"></div>
+        <div style="margin-top:8px;">
+          <button id="saveSession" class="btn small">Export session JSON</button>
+          <button id="clearAllTracks" class="btn small secondary">Clear all tracks</button>
+        </div>
+      </div>
+
+      <div style="margin-top:8px;" class="muted">If your GCS data is private, produce signed URLs server-side and paste them into the URL textarea.</div>
+    </div>
+
+    <div id="viewerWrap">
+      <div id="igv"></div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/igv/dist/igv.min.js"></script>
+  <script>
+    (function() {
+      // Helpers
+      function humanNameFromUrl(url) {
+        try {
+          const u = new URL(url);
+          const p = u.pathname.split('/').pop();
+          return p || url;
+        } catch(e) {
+          return url;
+        }
+      }
+
+      function extensionOf(name) {
+        return (name.split('.').pop() || '').toLowerCase();
+      }
+
+      // Parse gs://bucket/prefix -> { bucket, prefix }
+      function parseGcsPath(gsPath) {
+        // Accept both gs://bucket/path and https://storage.googleapis.com/bucket/path
+        if (!gsPath) return null;
+        gsPath = gsPath.trim();
+        if (gsPath.startsWith('gs://')) {
+          const rest = gsPath.slice(5);
+          const idx = rest.indexOf('/');
+          if (idx === -1) return { bucket: rest, prefix: '' };
+          return { bucket: rest.slice(0, idx), prefix: rest.slice(idx + 1) };
+        }
+        // support https://storage.googleapis.com/bucket/path-like input
+        try {
+          const u = new URL(gsPath);
+          if (u.hostname === 'storage.googleapis.com') {
+            const segments = u.pathname.replace(/^\/+/, '').split('/');
+            const bucket = segments.shift();
+            const prefix = segments.join('/');
+            return { bucket, prefix };
+          }
+        } catch(e) { /* ignore */ }
+        return null;
+      }
+
+      // List objects in GCS using JSON API. Requires public bucket or API key if private listing allowed.
+      async function listGcsObjects(bucket, prefix, apiKey) {
+        // This will return objects list or throw
+        // NOTE: In production you might prefer a server-side proxy to avoid exposing keys client-side
+        const base = 'https://storage.googleapis.com/storage/v1/b/';
+        const url = base + encodeURIComponent(bucket) + '/o?prefix=' + encodeURIComponent(prefix) + '&maxResults=1000';
+        const finalUrl = apiKey ? url + '&key=' + encodeURIComponent(apiKey) : url;
+        const resp = await fetch(finalUrl);
+        if (!resp.ok) {
+          throw new Error('GCS list failed: ' + resp.status + ' ' + resp.statusText + ' — try making the bucket public or using server-side proxy');
+        }
+        const json = await resp.json();
+        // json.items is array of objects: { name, size, mediaLink, contentType, ... }
+        return json.items || [];
+      }
+
+      // Build candidate track sets from a list of file objects/URLs
+      function buildTracksFromFiles(fileUrls) {
+        // fileUrls: array of strings (URLs)
+        // Strategy: group by base name (strip .bam/.bai/.vcf.gz/.tbi)
+        const groups = {}; // base -> list of urls
+        for (const url of fileUrls) {
+          const name = humanNameFromUrl(url);
+          // canonical base: remove .bam, .bai, .vcf.gz, .vcf, .tbi, .gz, .tbi etc.
+          const lower = name.toLowerCase();
+          let base = name;
+          if (lower.endsWith('.bam') || lower.endsWith('.bai')) base = name.replace(/\.bam$|\.bai$/i, '');
+          else if (lower.endsWith('.vcf.gz')) base = name.replace(/\.vcf\.gz$/i, '');
+          else if (lower.endsWith('.vcf')) base = name.replace(/\.vcf$/i, '');
+          else if (lower.endsWith('.tbi')) base = name.replace(/\.tbi$/i, '');
+          else if (lower.endsWith('.bw') || lower.endsWith('.bigwig')) base = name.replace(/\.bw$|\.bigwig$/i, '');
+          else if (lower.endsWith('.bed') || lower.endsWith('.bed.gz')) base = name.replace(/\.bed(\.gz)?$/i, '');
+          // more heuristics may be added
+          (groups[base] = groups[base] || []).push({ url, name });
+        }
+
+        const tracks = [];
+        for (const base in groups) {
+          const files = groups[base];
+          const urls = files.map(f => ({ url: f.url, name: f.name }));
+          const lowerNames = urls.map(u => u.name.toLowerCase());
+          // detect BAM + BAI
+          const bamIdx = lowerNames.findIndex(n => n.endsWith('.bam'));
+          if (bamIdx !== -1) {
+            // find bai for same base
+            const baiIdx = lowerNames.findIndex(n => n.endsWith('.bai') || n.endsWith('.bam.bai') || n.endsWith('.bai.gz'));
+            const bamUrl = urls[bamIdx].url;
+            let baiUrl = (baiIdx !== -1) ? urls[baiIdx].url : null;
+            // also consider .bai located right next to bam by adding .bai if not found
+            if (!baiUrl) {
+              if (!bamUrl.endsWith('.bam')) {
+                // no-op
+              } else {
+                baiUrl = bamUrl + '.bai';
+              }
+            }
+            tracks.push({
+              name: urls[bamIdx].name,
+              type: 'alignment',
+              format: 'bam',
+              url: bamUrl,
+              indexURL: baiUrl,
+              height: 200
+            });
+            continue;
+          }
+          // detect VCF.gz + tbi
+          const vcfGzIdx = lowerNames.findIndex(n => n.endsWith('.vcf.gz') || n.endsWith('.vcf.bgz'));
+          if (vcfGzIdx !== -1) {
+            const vcfUrl = urls[vcfGzIdx].url;
+            // find tbi
+            const tbiIdx = lowerNames.findIndex(n => n.endsWith('.tbi') || n.endsWith('.vcf.gz.tbi'));
+            const tbiUrl = (tbiIdx !== -1) ? urls[tbiIdx].url : vcfUrl + '.tbi';
+            tracks.push({
+              name: urls[vcfGzIdx].name,
+              type: 'variant',
+              format: 'vcf',
+              url: vcfUrl,
+              indexURL: tbiUrl,
+              displayMode: 'EXPANDED',
+              height: 200
+            });
+            continue;
+          }
+          // bigWig
+          const bwIdx = lowerNames.findIndex(n => n.endsWith('.bw') || n.endsWith('.bigwig'));
+          if (bwIdx !== -1) {
+            tracks.push({
+              name: urls[bwIdx].name,
+              type: 'wig',
+              format: 'bigwig',
+              url: urls[bwIdx].url,
+              height: 120
+            });
+            continue;
+          }
+          // bed or bed.gz
+          const bedIdx = lowerNames.findIndex(n => n.endsWith('.bed') || n.endsWith('.bed.gz'));
+          if (bedIdx !== -1) {
+            tracks.push({
+              name: urls[bedIdx].name,
+              type: 'annotation',
+              format: 'bed',
+              url: urls[bedIdx].url,
+              height: 120
+            });
+            continue;
+          }
+          // fallback: single-file annotation
+          tracks.push({
+            name: urls[0].name,
+            url: urls[0].url,
+            type: 'annotation',
+            height: 120
+          });
+        }
+        return tracks;
+      }
+
+      // UI wiring + IGV
+      let browser = null;
+      const igvDiv = document.getElementById('igv');
+
+      async function createIgVBrowser() {
+        // create if missing
+        const opts = {
+          genome: 'hg38', // change as needed
+          locus: document.getElementById('locus').value || undefined,
+          tracks: []
+        };
+        if (browser) {
+          try { browser.removeAllTracks && browser.removeAllTracks(); } catch(e){ console.warn(e); }
+          try { browser.dispose && browser.dispose(); } catch(e) { /* ignore */ }
+          browser = null;
+        }
+        browser = await igv.createBrowser(igvDiv, opts);
+      }
+
+      async function loadTracksIntoBrowser(tracks) {
+        if (!browser) await createIgVBrowser();
+        for (const t of tracks) {
+          try {
+            // IGV vX support different method names; prefer loadTrack if available
+            if (browser.loadTrack) {
+              await browser.loadTrack(t);
+            } else if (browser.loadTracks) {
+              await browser.loadTracks([t]);
+            } else {
+              // fallback: recreate with new session
+              const session = browser.toJSON ? browser.toJSON() : null;
+              if (session) {
+                session.tracks = session.tracks ? session.tracks.concat([t]) : [t];
+                await igv.createBrowser(igvDiv, session);
+              } else {
+                console.warn('Unable to add track with this IGV build; skipping', t);
+              }
+            }
+          } catch (err) {
+            console.error('Failed to load track', t, err);
+            alert('Failed to load track ' + t.name + ': ' + (err.message || err));
+          }
+        }
+        refreshTrackListUI();
+      }
+
+      function refreshTrackListUI() {
+        const list = document.getElementById('trackList');
+        list.innerHTML = '';
+        if (!browser || !browser.trackViews) {
+          // older IGV: inspect browser.tracks
+          const tracks = browser && browser.tracks ? browser.tracks : [];
+          for (const t of tracks) {
+            const el = document.createElement('div');
+            el.className = 'track-item';
+            el.innerHTML = '<div>' + (t.name || t.label || 'track') + '</div><div><button class="small" data-name="' + (t.name || '') + '">Remove</button></div>';
+            list.appendChild(el);
+            el.querySelector('button').onclick = () => {
+              try { browser.removeTrack && browser.removeTrack(t); } catch(e) { console.warn(e); }
+              refreshTrackListUI();
+            };
+          }
+        } else {
+          for (const tv of browser.trackViews) {
+            const t = tv.track;
+            const el = document.createElement('div');
+            el.className = 'track-item';
+            el.innerHTML = '<div style="max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (t.name || t.label || 'track') + '</div><div><button class="small" data-name="' + (t.name || '') + '">Remove</button></div>';
+            list.appendChild(el);
+            el.querySelector('button').onclick = () => {
+              try { browser.removeTrack && browser.removeTrack(t); } catch(e) { console.warn(e); }
+              refreshTrackListUI();
+            };
+          }
+        }
+      }
+
+      // Initial create
+      createIgVBrowser().then(() => refreshTrackListUI());
+
+      // UI event handlers
+      document.getElementById('go').addEventListener('click', () => {
+        const locus = document.getElementById('locus').value;
+        if (!browser) return;
+        if (browser.search) browser.search(locus);
+        else if (browser.goto) browser.goto(locus);
+      });
+
+      document.getElementById('loadUrlList').addEventListener('click', async () => {
+        const raw = document.getElementById('urls').value.trim();
+        if (!raw) { alert('Paste at least one URL'); return; }
+        const urlLines = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+        const tracks = buildTracksFromFiles(urlLines);
+        await loadTracksIntoBrowser(tracks);
+      });
+
+      document.getElementById('clearUrls').addEventListener('click', () => {
+        document.getElementById('urls').value = '';
+      });
+
+      document.getElementById('listGcs').addEventListener('click', async () => {
+        const prefixInput = document.getElementById('gcsPrefix').value.trim();
+        const apiKey = document.getElementById('gcsApiKey').value.trim() || null;
+        if (!prefixInput) { alert('Enter gs://bucket/path/'); return; }
+        const parsed = parseGcsPath(prefixInput);
+        if (!parsed) { alert('Invalid gs:// path'); return; }
+        try {
+          const items = await listGcsObjects(parsed.bucket, parsed.prefix, apiKey);
+          if (!items || items.length === 0) {
+            alert('No objects found (ensure prefix is correct and the bucket is public or the key is valid).');
+            return;
+          }
+          // build public URLs (mediaLink is a signed link, but for public buckets you can use https://storage.googleapis.com/bucket/object)
+          const urls = items.map(it => {
+            // when item.name contains special characters, encodeURIComponent the path segments
+            return 'https://storage.googleapis.com/' + encodeURIComponent(parsed.bucket) + '/' + it.name.split('/').map(encodeURIComponent).join('/');
+          });
+          // Filter out folder placeholders
+          const fileUrls = urls.filter(u => !u.endsWith('/'));
+          const tracks = buildTracksFromFiles(fileUrls);
+          await loadTracksIntoBrowser(tracks);
+        } catch (err) {
+          console.error(err);
+          alert('Failed to list GCS objects: ' + (err.message || err));
+        }
+      });
+
+      document.getElementById('localFiles').addEventListener('change', async (ev) => {
+        const files = Array.from(ev.target.files || []);
+        if (files.length === 0) return;
+        // create object URLs and feed to parser
+        const urls = files.map(f => {
+          return { url: URL.createObjectURL(f), name: f.name, file: f };
+        });
+        // The build function expects strings, so convert
+        const fileUrls = urls.map(o => o.url);
+        const tracks = buildTracksFromFiles(fileUrls);
+        // For local files make sure indexURLs point to created object URLs where appropriate.
+        // Our grouping should have matched base names.
+        // But we also want to ensure vcf.gz/tbi and bam/bai pairs use the created object URLs.
+        // We'll match by name-if available:
+        for (const t of tracks) {
+          const tNameLower = (t.name || '').toLowerCase();
+          // find the file object that best matches
+          const match = urls.find(u => u.name && tNameLower && u.name.toLowerCase().includes(tNameLower.replace(/\.(bam|vcf|vcf.gz|bed|bw|bigwig|bed.gz)$/i, '').replace(/\.\w+$/,'')));
+          // not strictly necessary; IGV will use URL created object references from earlier grouping
+        }
+        await loadTracksIntoBrowser(tracks);
+      });
+
+      document.getElementById('saveSession').addEventListener('click', () => {
+        if (!browser) return alert('No browser ready');
+        const session = (browser.toJSON && browser.toJSON()) || null;
+        if (!session) return alert('This IGV build does not support session export.');
+        const blob = new Blob([JSON.stringify(session, null, 2)], { type: 'application/json' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = 'igv-session.json';
+        link.click();
+      });
+
+      document.getElementById('clearAllTracks').addEventListener('click', () => {
+        if (!browser) return;
+        try { browser.removeAllTracks && browser.removeAllTracks(); } catch(e) { console.warn(e); }
+        refreshTrackListUI();
+      });
+
+      // attempt to refresh track list on interactive events (IGV may change API)
+      setInterval(refreshTrackListUI, 1500);
+
+      // Useful: expose functions on window for debugging
+      window.__tgg = {
+        createIgVBrowser,
+        buildTracksFromFiles,
+        parseGcsPath,
+        listGcsObjects
+      };
+
+    })();
+  </script>
+</body>
+</html>
