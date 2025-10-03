@@ -87,6 +87,7 @@ def convert_bedgraph_to_dense_content(filepath, bin_size=100):
     with open(filepath, 'r') as f:
         lines = [line.strip() for line in f if line.strip() and not line.startswith('#')]
 
+
     regions = []
     for line_num, line in enumerate(lines, 1):
         parts = line.split('\t')
