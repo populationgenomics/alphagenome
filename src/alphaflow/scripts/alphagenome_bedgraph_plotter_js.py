@@ -26,6 +26,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, List, Optional
 
+from pyfaidx import Fasta
 import numpy as np
 import pandas as pd
 from alphagenome.data import genome
@@ -498,7 +499,6 @@ class SpliceSiteTrackGenerator(BaseTrackGenerator):
         return self.writer.write_bedgraph(
             variant, interval, delta_series, track_name, 'splice_sites', ontology, 'delta'
         )
-from pyfaidx import Fasta
 
 rc_table = str.maketrans("ACGTacgt", "TGCAtgca")
 

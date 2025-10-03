@@ -13,4 +13,5 @@ RUN pip install \
     alphagenome \
     gcsfs \
     matplotlib \
-    reportlab
+    reportlab \
+    pyfaidx \
