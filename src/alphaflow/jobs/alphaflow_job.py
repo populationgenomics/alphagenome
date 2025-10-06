@@ -1,5 +1,5 @@
 from cpg_utils import config, hail_batch
-from src.alphaflow.scripts import alphagenome_bedgraph_plotter_js
+from alphaflow.scripts import alphagenome_bedgraph_plotter_js
 
 def main():
     batch_instance=hail_batch.get_batch()
