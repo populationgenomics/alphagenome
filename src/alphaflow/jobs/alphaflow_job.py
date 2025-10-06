@@ -1,0 +1,19 @@
+from cpg_utils import config, hail_batch
+from src.alphaflow.scripts import alphagenome_bedgraph_plotter_js
+
+def main():
+    batch_instance=hail_batch.get_batch()
+    reference= hail_batch.fasta_res_group(batch_instance)
+    alphaflow_job=batch_instance.new_job("alphaflow_job")
+    alphaflow_job.image(config.config_retrieve("australia-southeast1-docker.pkg.dev/cpg-common/images-dev/alphaflow:PR_1"))
+
+
+    cmd =f'python3  {alphagenome_bedgraph_plotter_js.__file__}\
+        --var_file gs://cpg-kidgen-test/alphagenome/100_genes.tsv\
+        --output_root gs://cpg-kidgen-test/alphagenome/100_genes_test\
+        --genome_fasta {reference.base}'
+    alphaflow_job.command(cmd)
+    batch_instance.run()
+
+if __name__ == "__main__":
+    main()

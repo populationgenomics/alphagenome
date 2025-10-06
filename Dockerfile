@@ -15,3 +15,5 @@ RUN pip install \
     matplotlib \
     reportlab \
     pyfaidx \
+    'cloudpathlib[gs]' \
+    pysam \

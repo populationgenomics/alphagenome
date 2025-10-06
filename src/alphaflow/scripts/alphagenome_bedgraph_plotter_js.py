@@ -26,13 +26,13 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, List, Optional
 
-from pyfaidx import Fasta
 import numpy as np
 import pandas as pd
 from alphagenome.data import genome
 from alphagenome.models import dna_client, variant_scorers
 from cloudpathlib.anypath import to_anypath
 from google.cloud import secretmanager
+from pyfaidx import Fasta
 # Load from JSON file
 
 with open('src/ontology_to_biosample_mapping.json') as file:
