@@ -5,7 +5,7 @@ def main():
     batch_instance=hail_batch.get_batch()
     reference= hail_batch.fasta_res_group(batch_instance)
     alphaflow_job=batch_instance.new_job("alphaflow_job")
-    alphaflow_job.image(config.config_retrieve("australia-southeast1-docker.pkg.dev/cpg-common/images-dev/alphaflow:PR_1"))
+    alphaflow_job.image("australia-southeast1-docker.pkg.dev/cpg-common/images-dev/alphaflow:PR_1")
 
 
     cmd =f'python3  {alphagenome_bedgraph_plotter_js.__file__}\
