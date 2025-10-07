@@ -185,7 +185,7 @@ def extract_variant_uberon(filename):
     variant = None
     uberon = None
     for part in parts:
-        if re.match(r'^chr\d+:', part):
+        if re.match(r'^chr.+?:', part):
             variant = part
         elif part.startswith("UBERON:"):
             uberon = part
