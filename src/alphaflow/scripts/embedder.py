@@ -194,19 +194,28 @@ def compress_content(content):
     compressed = gzip.compress(content.encode('utf-8'))
     return base64.b64encode(compressed).decode('utf-8')
 
-def extract_variant_uberon(filename):
-    """Extract variant (chr:pos:ref>alt) and UBERON code from filename"""
-    # Split on '/' which is standard for URLs/paths
-    parts = filename.split('/')
+def extract_variant_uberon(path_str):
+    """
+    Extract variant (chrN:pos:REF>ALT) and UBERON code (optionally with tissue)
+    from the FULL path (works for cloud URIs too).
+    Accepts segments like:
+      .../chrX:153906303:T>C/UBERON:0002113:kidney/...
+    Returns (variant, uberon_or_uberon_plus_tissue)
+    """
     variant = None
     uberon = None
-    for part in parts:
-        # Check for variant format: chrX:pos:ref>alt
-        if re.match(r'^chr[^:]+:[0-9]+:[A-Z]>[A-Z]', part):
-            variant = part
-        # Check for UBERON format: UBERON:nnnnnnn
-        elif re.match(r'^UBERON:[0-9]+', part):
-            uberon = part
+
+    # Variant: chr<anything without ':' beyond chrom> : number : A>Z
+    v_match = re.search(r'chr[^/:]+:\d+:[A-Z]>[A-Z]', path_str)
+    if v_match:
+        variant = v_match.group(0)
+
+    # UBERON with optional tissue after a third colon
+    # Captures UBERON:0002113 or UBERON:0002113:kidney
+    u_match = re.search(r'UBERON:\d+(?::[A-Za-z0-9_\-]+)?', path_str)
+    if u_match:
+        uberon = u_match.group(0)
+
     return variant, uberon
 
 def generate_html(compressed_tracks, genome="hg38", page_title="IGV.js Viewer", header_title="IGV.js Viewer", variant=None, template_path="src/igv_template.html"):
@@ -320,15 +329,14 @@ def main():
     file_list_path = sys.argv[1]
     output_root = get_path_obj(sys.argv[2])
 
-    # Read file list
     file_list_path_obj = get_path_obj(file_list_path)
     with file_list_path_obj.open('r') as f:
         file_paths = [line.strip() for line in f if line.strip()]
 
     grouped_files = {}
     for filepath in file_paths:
-        filename = get_path_obj(filepath).name
-        variant, uberon = extract_variant_uberon(filename)
+        # Use full path (not just the basename)
+        variant, uberon = extract_variant_uberon(filepath)
         if not variant or not uberon:
             print(f"Skipping file (cannot extract variant/UBERON): {filepath}")
             continue
@@ -336,51 +344,36 @@ def main():
         grouped_files.setdefault(key, []).append(filepath)
 
     output_html_files = []
-
     for (variant, uberon), files in grouped_files.items():
         compressed_tracks = {}
         for filepath in files:
             fname = get_path_obj(filepath).stem
             print(f"Processing: {filepath}")
-
-            # Read content using the appropriate path object
             path_obj = get_path_obj(filepath)
             with path_obj.open('r') as f:
                 file_content = f.read()
-
-            # Process content directly from string
             if "junction" in fname.lower():
                 content = process_junction_content(file_content)
             else:
                 content = process_bedgraph_content(file_content)
-
             compressed_tracks[fname] = compress_content(content)
 
         page_title = f"{variant} - {uberon}"
         header_title = f"Variant: {variant} | Tissue: {uberon}"
 
-        html_content = generate_html(compressed_tracks, page_title=page_title, header_title=header_title, variant=variant)
-
         safe_variant = variant.replace(':', '_').replace('>', '_')
         safe_uberon = uberon.replace(':', '_')
-
-        # Write to output using the appropriate path object
         output_file_path = output_root / f"igv_{safe_variant}_{safe_uberon}.html"
         with output_file_path.open('w') as f:
-            f.write(html_content)
-
+            f.write(generate_html(compressed_tracks, page_title=page_title,
+                                  header_title=header_title, variant=variant))
         output_html_files.append(output_file_path.name)
-
         print(f"HTML generated: {output_file_path} with {len(compressed_tracks)} tracks.")
 
-    # Generate master index.html
     index_content = create_index_html(output_html_files)
-
-    # Write index using the appropriate path object
     index_file_path = output_root / "index.html"
     with index_file_path.open('w') as f:
         f.write(index_content)
-
     print(f"Master index generated: {index_file_path} with {len(output_html_files)} links.")
 
 if __name__ == "__main__":
