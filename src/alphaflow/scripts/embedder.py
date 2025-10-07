@@ -196,25 +196,33 @@ def compress_content(content):
 
 def extract_variant_uberon(path_str):
     """
-    Extract variant (chrN:pos:REF>ALT) and UBERON code (optionally with tissue)
-    from the FULL path (works for cloud URIs too).
-    Accepts segments like:
-      .../chrX:153906303:T>C/UBERON:0002113:kidney/...
-    Returns (variant, uberon_or_uberon_plus_tissue)
+    Extract variant and UBERON (optionally with tissue) from a full local/cloud path.
+    Supports:
+      chr9:16418873:GCACA>G
+      chr1:12345:A>T
+      chr2:2000:AT>G
+      chr3:3000:A>AT (simple insertion)
+    Returns (variant, uberon) or (None, None) if not found.
     """
     variant = None
     uberon = None
 
-    # Variant: chr<anything without ':' beyond chrom> : number : A>Z
-    v_match = re.search(r'chr[^/:]+:\d+:[A-Z]>[A-Z]', path_str)
-    if v_match:
-        variant = v_match.group(0)
+    # Split path to avoid matching across separators
+    segments = re.split(r'[\\/]', path_str)
 
-    # UBERON with optional tissue after a third colon
-    # Captures UBERON:0002113 or UBERON:0002113:kidney
-    u_match = re.search(r'UBERON:\d+(?::[A-Za-z0-9_\-]+)?', path_str)
-    if u_match:
-        uberon = u_match.group(0)
+    # Variant: chr + chrom (numbers or X/Y/M), position, REF>ALT with REF/ALT = 1+ ACGTN or '-'
+    var_re = re.compile(r'^chr[0-9XYM]+:\d+:[ACGTN\-]+>[ACGTN\-]+$', re.IGNORECASE)
+    for seg in segments:
+        if var_re.match(seg):
+            variant = seg
+            break
+
+    # UBERON pattern (optional tissue after another colon)
+    uberon_re = re.compile(r'^UBERON:\d+(?::[A-Za-z0-9_\-]+)?$')
+    for seg in segments:
+        if uberon_re.match(seg):
+            uberon = seg
+            break
 
     return variant, uberon
 
