@@ -32,7 +32,7 @@ import hail as hl
 POP_AF = 0.001
 CALLSET_AF = 0.01
 GQ_THRESHOLD = 35
-CSQ = []
+CSQ: list[str] = []  # default consequences list (empty)
 gene_list=config.config_retrieve(['alphagenome_params', 'genes'], [])
 
 def filter_to_gene_ids(

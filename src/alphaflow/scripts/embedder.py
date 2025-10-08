@@ -1,6 +1,9 @@
+# ruff: noqa: PLR2004
+# ruff: noqa: RET504
 import base64
 import gzip
 import sys
+from math import isnan
 from pathlib import Path
 import json
 import re
@@ -15,24 +18,23 @@ def get_path_obj(path_str):
     """Get the appropriate path object (CloudPath or Path) based on the path string."""
     if is_cloud_path(path_str):
         return cloudpathlib.CloudPath(path_str)
-    else:
-        return Path(path_str)
+    return Path(path_str)
 
-def process_bedgraph_content(content, bin_size=100):
+def process_bedgraph_content(content):
     """Process bedgraph content from string instead of file"""
     lines = [line.strip() for line in content.splitlines() if line.strip() and not line.startswith('#')]
-
+    number_of_bed_fields = 4  # BEDGRAPH has 4 fields: chrom, start, end, value
     regions = []
     for line_num, line in enumerate(lines, 1):
         parts = line.split('\t')
-        if len(parts) >= 4:
+        if len(parts) >= number_of_bed_fields:
             try:
                 chrom, start, end = parts[0], int(parts[1]), int(parts[2])
                 value_str = parts[3]
                 if ':' in value_str:
                     value_str = value_str.split(':')[-1]
                 value = float(value_str)
-                if not (value != value or value in [float('inf'), float('-inf')]):
+                if not (isnan(value) or value in [float('inf'), float('-inf')]):
                     regions.append((chrom, start, end, value))
             except (ValueError, IndexError):
                 print(f"Warning: skipping malformed line {line_num}")
@@ -45,11 +47,12 @@ def process_bedgraph_content(content, bin_size=100):
     dense_lines = []
     current_pos = 0
     current_chrom = ""
+    gap_length_limit = 1048576  # 1MB
     for chrom, start, end, value in regions:
         if chrom != current_chrom:
             current_chrom = chrom
             current_pos = 0
-        if start > current_pos and (start - current_pos) < 1000000:
+        if start > current_pos and (start - current_pos) < gap_length_limit:
             dense_lines.append(f"{chrom}\t{current_pos}\t{start}\t0")
         dense_lines.append(f"{chrom}\t{start}\t{end}\t{value}")
         current_pos = end
@@ -59,14 +62,15 @@ def process_bedgraph_content(content, bin_size=100):
 def process_junction_content(content):
     """Process junction content from string instead of file"""
     minimal_lines = []
+    min_junction_content_fields = 3
 
-    for line_num, line in enumerate(content.splitlines(), 1):
-        line = line.strip()
+    for line_num, raw_line in enumerate(content.splitlines(), 1):
+        line = raw_line.strip()
         if not line or line.startswith('#'):
             continue
 
         parts = line.split()
-        if len(parts) < 3:
+        if len(parts) < min_junction_content_fields:
             print(f"Warning: skipping malformed line {line_num}")
             continue
 
@@ -79,24 +83,26 @@ def process_junction_content(content):
             continue
 
         col4 = '.'
-        if len(parts) >= 4 and parts[3].strip():
+        if len(parts) >= 4 and parts[3].strip(): #there is metadata
             metadata = parts[3].split(';')
-            filtered = [m for m in metadata if m.startswith('motif=') or m.startswith('uniquely_mapped=')]
+            filtered = [m for m in metadata if m.startswith(('motif=', 'uniquely_mapped='))]
             if filtered:
                 col4 = ';'.join(filtered)
 
         try:
             score = int(parts[4]) if len(parts) >= 5 else 1
+            #default to 1 if there arent at least 5 fields
         except ValueError:
             score = 1
 
         strand = parts[5] if len(parts) >= 6 and parts[5] in ('+', '-') else '+'
+        #default to '+' if there arent 6 fields or if strand is not +/-
 
         minimal_lines.append(f"{chrom}\t{start}\t{end}\t{col4}\t{score}\t{strand}")
 
     return '\n'.join(minimal_lines)
 
-def convert_bedgraph_to_dense_content(filepath, bin_size=100):
+def convert_bedgraph_to_dense_content(filepath):
     """Convert sparse BEDGRAPH to denser format by binning/interpolating"""
     path_obj = get_path_obj(filepath)
     with path_obj.open('r') as f:
@@ -112,7 +118,7 @@ def convert_bedgraph_to_dense_content(filepath, bin_size=100):
                 if ':' in value_str:
                     value_str = value_str.split(':')[-1]
                 value = float(value_str)
-                if not (value != value or value in [float('inf'), float('-inf')]):
+                if not (isnan(value) or value in [float('inf'), float('-inf')]):
                     regions.append((chrom, start, end, value))
             except (ValueError, IndexError):
                 print(f"Warning: skipping malformed line {line_num} in {filepath}")
@@ -147,8 +153,8 @@ def convert_junction_bed_to_minimal_content(filepath):
 
     path_obj = get_path_obj(filepath)
     with path_obj.open('r') as f:
-        for line_num, line in enumerate(f, 1):
-            line = line.strip()
+        for line_num, raw_line in enumerate(f, 1):
+            line = raw_line.strip()
             if not line or line.startswith('#'):
                 continue
 
@@ -170,7 +176,7 @@ def convert_junction_bed_to_minimal_content(filepath):
             col4 = '.'
             if len(parts) >= 4 and parts[3].strip():
                 metadata = parts[3].split(';')
-                filtered = [m for m in metadata if m.startswith('motif=') or m.startswith('uniquely_mapped=')]
+                filtered = [m for m in metadata if m.startswith(('motif=', 'uniquely_mapped='))]
                 if filtered:
                     col4 = ';'.join(filtered)
 
@@ -226,7 +232,9 @@ def extract_variant_uberon(path_str):
 
     return variant, uberon
 
-def generate_html(compressed_tracks, genome="hg38", page_title="IGV.js Viewer", header_title="IGV.js Viewer", variant=None, template_path="src/igv_template.html"):
+
+def generate_html(compressed_tracks, genome="hg38", page_title="IGV.js Viewer",
+                  header_title="IGV.js Viewer", variant=None, template_path="src/igv_template.html"):
     """Generate IGV.js HTML with embedded tracks and custom title/header"""
 
     template_path_obj = get_path_obj(template_path)
@@ -292,8 +300,8 @@ def extract_file_data(file_string):
 def create_open_button(file_string):
     """Create the Open button"""
     return f"""
-        <button onclick="window.open('{file_string}', '_blank')" 
-                style="background-color: #4CAF50; color: white; padding: 8px 16px; border: none; 
+        <button onclick="window.open('{file_string}', '_blank')"
+                style="background-color: #4CAF50; color: white; padding: 8px 16px; border: none;
                        border-radius: 4px; cursor: pointer; font-family: 'Trebuchet MS', Trebuchet, Arial, sans-serif;"
                 onmouseover="this.style.backgroundColor='#45a049'"
                 onmouseout="this.style.backgroundColor='#4CAF50'">

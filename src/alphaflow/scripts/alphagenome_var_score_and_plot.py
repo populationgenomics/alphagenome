@@ -17,6 +17,7 @@ from reportlab.lib.pagesizes import landscape, letter
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
+
 """
 Notes:
 This was originally written to run with a config file, and churn through variants of interest to produce

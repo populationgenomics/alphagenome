@@ -17,14 +17,12 @@ Required TSV columns: CHROM, POS, REF, ALT
 # ruff: noqa: PD011, PLR0915, ARG002
 
 import io
-import os
 import json
 import multiprocessing as mp
 from argparse import ArgumentParser
 from csv import DictReader
-from enum import Enum
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -43,7 +41,7 @@ THRESHOLD = 0.001
 client = secretmanager.SecretManagerServiceClient()
 
 # Build the resource name of the secret version
-name = f"projects/1051897107465/secrets/alphagenome_api_key/versions/latest"
+name = "projects/1051897107465/secrets/alphagenome_api_key/versions/latest"
 request = {"name": name}
 # Access the secret version
 response = client.access_secret_version(request=request)
@@ -134,7 +132,8 @@ class BedGraphWriter:
 
         # Group by sample (variant)
         variant_dir = f"{self.bedgraph_dir}/{replace_spaces(variant)}"
-        ontology_dir_name = f'{replace_spaces(ontology)}:{replace_spaces(ontology_to_biosample.get(ontology, "unknown"))}'
+        ontology_dir_name = (f'{replace_spaces(ontology)}:'
+                             f'{replace_spaces(ontology_to_biosample.get(ontology, "unknown"))}')
         ontology_dir = f"{variant_dir}/{ontology_dir_name}"
         specific_dir = f"{ontology_dir}/{replace_spaces(dir_mappings.get(output_type, output_type))}"
 
@@ -150,18 +149,13 @@ class BedGraphWriter:
 
         # Create parent directories only for local paths
         output_path_obj = to_anypath(output_path)
-        try:
-            # Check if it's a local path using cloudpathlib's method
-            if hasattr(output_path_obj, 'is_local'):
-                if output_path_obj.is_local():
-                    output_path_obj.parent.mkdir(parents=True, exist_ok=True)
-            else:
-                # Fallback: check for common cloud path patterns
-                if not any(output_path.startswith(prefix) for prefix in ['gs://', 's3://', 'az://', 'http://', 'https://']):
-                    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-        except Exception:
-            # For cloud paths or any other issues, directory creation is handled by the cloud provider
-            pass
+        # Check if it's a local path using cloudpathlib's method
+        if hasattr(output_path_obj, 'is_local'):
+            if output_path_obj.is_local():
+                output_path_obj.parent.mkdir(parents=True, exist_ok=True)
+            # Fallback: check for common cloud path patterns
+        elif not any(output_path.startswith(prefix) for prefix in ['gs://', 's3://', 'az://', 'http://', 'https://']):
+            Path(output_path).parent.mkdir(parents=True, exist_ok=True)
 
         return output_path
     def write_bedgraph(
@@ -195,7 +189,7 @@ class BedGraphWriter:
             IOError: If file cannot be written
         """
         output_path = self.get_output_path(variant, track_name, track_type, ontology, output_type)
-        
+
         # Create parent directories if it's a local path
         output_path_obj = to_anypath(output_path)
         if hasattr(output_path_obj, 'is_local') and output_path_obj.is_local():
@@ -203,7 +197,7 @@ class BedGraphWriter:
         elif not output_path.startswith(('http://', 'https://', 'gs://', 's3://')):
             # For local paths without explicit is_local method
             Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-        
+
         compressed_data = self._compress_values(values, interval.chromosome, interval.start)
 
         with output_path_obj.open('w') as f:
@@ -223,13 +217,13 @@ class BedGraphWriter:
     def _create_header(self, interval) -> list[str]:
         """Create BedGraph header with browser settings."""
         return [
-            f'#gffTags',  # igv.js prefers this over browser directives
+            '#gffTags',  # igv.js prefers this over browser directives
         ]
 
     def _create_track_line(self, track_name: str, track_type: str = 'reference') -> str:
         """Create track definition line with styling."""
         # Get colors based on track type
-        color, alt_color = self.track_colors.get(track_type, (self.positive_color, self.negative_color))
+        color = self.track_colors.get(track_type, (self.positive_color, self.negative_color))
 
         return (
             f'#track type=bedGraph '
@@ -588,7 +582,7 @@ def extract_splice_motif(chrom, start, end, strand, genome_fasta, variant=None):
 
         return f"{donor_seq}/{acceptor_seq}"
 
-    except Exception as e:
+    except (KeyError, IndexError, ValueError) as e:
         print(f"Error in extract_splice_motif: {e}")  # For debugging
         return "unknown"
 
@@ -599,7 +593,7 @@ class JunctionTrackGenerator:
     in genome browsers, with junction arcs and expression values.
     """
 
-    def __init__(self, bedgraph_writer: BedGraphWriter, genome_fasta_path: str = None):
+    def __init__(self, bedgraph_writer: BedGraphWriter, genome_fasta_path: str):
         self.writer = bedgraph_writer
         self.genome_fasta = Fasta(genome_fasta_path) if genome_fasta_path else None
 
@@ -655,14 +649,14 @@ class JunctionTrackGenerator:
     ) -> Path:
         """Generate a single BED track file for junctions."""
         output_path = self.writer.get_output_path(variant, track_name, track_type, ontology, 'junctions')
-
+        threshold = 0.001  # Minimum score to include junction
         with to_anypath(output_path).open('w') as f:
             # Process each junction
             for junction_idx, junction in enumerate(junction_data.junctions):
                 score_value = junction_data.values[junction_idx, track_index]
 
                 # Skip low-value junctions
-                if score_value < 0.01 or np.isnan(score_value):
+                if score_value < threshold or np.isnan(score_value):
                     continue
 
                 # Scale score significantly for visibility
@@ -679,7 +673,7 @@ class JunctionTrackGenerator:
                 if self.genome_fasta:
                     try:
                         motif = extract_splice_motif(chrom, start, end, strand, self.genome_fasta, variant)
-                    except Exception as e:
+                    except (KeyError, IndexError, ValueError) as e:
                         print(f"Error extracting motif for {chrom}:{start}-{end}: {e}")
                         motif = "unknown"
 
@@ -732,7 +726,7 @@ def process_variant_with_globals(args):
     return generated_files
 
 
-def main(var_file: str, output_root: str, ontologies: list[str], genome_fasta_path: str = None) -> Optional[list[str]]:
+def main(var_file: str, output_root: str, ontologies: list[str], genome_fasta_path: str) -> list[str] | None:
     """Main function to process variants and generate genomic tracks.
 
     Orchestrates the entire pipeline: loads variants, filters by significance,
@@ -808,13 +802,14 @@ def main(var_file: str, output_root: str, ontologies: list[str], genome_fasta_pa
         print('No variants to score after filtering. Exiting.')
         return None
 
+
     # Process each ontology
     all_generated_files = []
-    BATCH_SIZE = 10
+    batch_size = 10
     for ontology in ontologies:
         # Initialize track generation components
         bedgraph_writer = BedGraphWriter(var_file, output_root, ontology)
-        
+
         # Filter variants for this specific ontology
         ontology_variants = variants_df[variants_df['ontology'] == ontology]
         ontology_variants = ontology_variants.drop_duplicates(subset=['variant'], keep='first')
@@ -828,12 +823,13 @@ def main(var_file: str, output_root: str, ontologies: list[str], genome_fasta_pa
         intervals_list = ontology_variants['interval'].tolist()
         variants_list = ontology_variants['variant'].tolist()
 
-        for batch_start in range(0, len(intervals_list), BATCH_SIZE):
-            batch_end = min(batch_start + BATCH_SIZE, len(intervals_list))
+        for batch_start in range(0, len(intervals_list), batch_size):
+            batch_end = min(batch_start + batch_size, len(intervals_list))
             batch_intervals = intervals_list[batch_start:batch_end]
             batch_variants = variants_list[batch_start:batch_end]
             print(
-                f'Processing batch {batch_start // BATCH_SIZE + 1}: variants {batch_start + 1}-{batch_end} for ontology {ontology}'
+                f'Processing batch {batch_start // batch_size + 1}: '
+                f'variants {batch_start + 1}-{batch_end} for ontology {ontology}'
             )
 
             # Get predictions for this batch
@@ -882,7 +878,7 @@ def main(var_file: str, output_root: str, ontologies: list[str], genome_fasta_pa
             del results
             del batch_files
 
-            print(f'Completed batch {batch_start // BATCH_SIZE + 1} for ontology {ontology}')
+            print(f'Completed batch {batch_start // batch_size + 1} for ontology {ontology}')
 
         all_generated_files.extend(ontology_files)
         print(f'Generated {len(ontology_files)} track files for ontology {ontology} in {bedgraph_writer.bedgraph_dir}')

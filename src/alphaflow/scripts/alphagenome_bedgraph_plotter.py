@@ -18,7 +18,6 @@ Required TSV columns: CHROM, POS, REF, ALT
 # ruff: noqa: PD011, PLR0915, ARG002
 
 import io
-import os
 import json
 import multiprocessing as mp
 from argparse import ArgumentParser
@@ -54,7 +53,7 @@ THRESHOLD = 0.01
 client = secretmanager.SecretManagerServiceClient()
 
 # Build the resource name of the secret version
-name = f"projects/1051897107465/secrets/alphagenome_api_key/versions/latest"
+name = "projects/1051897107465/secrets/alphagenome_api_key/versions/latest"
 request = {"name": name}
 # Access the secret version
 response = client.access_secret_version(request=request)
@@ -149,7 +148,8 @@ class BedGraphWriter:
         if self.organization_mode == OrganizationMode.BY_VARIANT:
             # Group by sample (variant)
             variant_dir = f"{self.bedgraph_dir}/{replace_spaces(variant)}"
-            ontology_dir_name = f'{replace_spaces(ontology)}:{replace_spaces(ontology_to_biosample.get(ontology, "unknown"))}'
+            ontology_dir_name = (f'{replace_spaces(ontology)}'
+                                 f':{replace_spaces(ontology_to_biosample.get(ontology, "unknown"))}')
             ontology_dir = f"{variant_dir}/{ontology_dir_name}"
             specific_dir = f"{ontology_dir}/{replace_spaces(dir_mappings.get(output_type, output_type))}"
 
@@ -561,6 +561,7 @@ class JunctionTrackGenerator:
         """Generate a single BED track file for junctions."""
         output_path = self.writer.get_output_path(variant, track_name, track_type, ontology, 'junctions')
 
+
         with to_anypath(output_path).open('w') as f:
             # Write BED track header for sashimi visualization with score labels
             f.write(f'track type=bed name="Sashimi {track_type} {ontology}" ')
@@ -574,7 +575,7 @@ class JunctionTrackGenerator:
                 score_value = junction_data.values[junction_idx, track_index]
 
                 # Skip low-value junctions
-                if score_value < 0.01 or np.isnan(score_value):
+                if score_value < THRESHOLD or np.isnan(score_value):
                     continue
 
                 # Scale score significantly for visibility
@@ -738,7 +739,7 @@ def main(var_file: str, output_root: str, ontologies: list[str], organization: s
 
     # Process each ontology
     all_generated_files = []
-    BATCH_SIZE = 10
+    batch_size = 10
     for ontology in ontologies:
         # Initialize track generation components
         bedgraph_writer = BedGraphWriter(var_file, output_root, ontology, org_mode)
@@ -760,12 +761,13 @@ def main(var_file: str, output_root: str, ontologies: list[str], organization: s
         intervals_list = ontology_variants['interval'].tolist()
         variants_list = ontology_variants['variant'].tolist()
 
-        for batch_start in range(0, len(intervals_list), BATCH_SIZE):
-            batch_end = min(batch_start + BATCH_SIZE, len(intervals_list))
+        for batch_start in range(0, len(intervals_list), batch_size):
+            batch_end = min(batch_start + batch_size, len(intervals_list))
             batch_intervals = intervals_list[batch_start:batch_end]
             batch_variants = variants_list[batch_start:batch_end]
             print(
-                f'Processing batch {batch_start // BATCH_SIZE + 1}: variants {batch_start + 1}-{batch_end} for ontology {ontology}'
+                f'Processing batch {batch_start // batch_size + 1}: '
+                f'variants {batch_start + 1}-{batch_end} for ontology {ontology}'
             )
 
             # Get predictions for this batch
@@ -812,7 +814,7 @@ def main(var_file: str, output_root: str, ontologies: list[str], organization: s
             del results
             del batch_files
 
-            print(f'Completed batch {batch_start // BATCH_SIZE + 1} for ontology {ontology}')
+            print(f'Completed batch {batch_start // batch_size + 1} for ontology {ontology}')
 
         all_generated_files.extend(ontology_files)
         print(f'Generated {len(ontology_files)} track files for ontology {ontology} in {bedgraph_writer.bedgraph_dir}')

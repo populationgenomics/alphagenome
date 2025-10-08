@@ -1,4 +1,4 @@
-from cpg_utils import config, hail_batch
+from cpg_utils import hail_batch
 from alphaflow.scripts import alphagenome_bedgraph_plotter_js
 from cpg_flow import resources
 
