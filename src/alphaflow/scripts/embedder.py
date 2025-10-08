@@ -1,5 +1,33 @@
 # ruff: noqa: PLR2004
 # ruff: noqa: RET504
+"""
+Track embedding utility.
+
+Converts generated BedGraph and junction BED files into:
+  1. Dense/minimal textual representations (filling small gaps with zeroes for BedGraph
+     and normalizing junction BED lines).
+  2. Base64 compressed payloads embedded inside lightweight igv.js HTML pages.
+  3. An index HTML linking all per variant pages.
+
+Supported input paths include local filesystem and common cloud prefixes (gs://, s3://, etc.).
+File grouping logic:
+  - Files are grouped by (variant, UBERON) where `variant` matches patterns like
+    chr1:12345:A>T or chr2:2000:AT>G (including simple indels).
+  - Each group becomes a single HTML page containing all associated tracks.
+
+Outputs:
+  - igv_<variant>_<UBERON>.html pages.
+  - index.html master listing.
+
+Assumptions:
+  - Track file names (or parent directories) contain both a variant string and an UBERON:ID.
+  - BedGraph lines use four standard fields; junction BED may have variable whitespace.
+
+Potential extensions (not implemented):
+  - Parallel compression for large track sets.
+  - Optional gzip of produced HTML pages.
+  - Configurable flank size for initial IGV locus.
+"""
 import base64
 import gzip
 import sys
@@ -8,6 +36,10 @@ from pathlib import Path
 import json
 import re
 import cloudpathlib
+
+# ---------------------------------------------------------------------------
+# Path helpers
+# ---------------------------------------------------------------------------
 
 def is_cloud_path(path_str):
     """Check if a path string is a cloud path."""
@@ -21,7 +53,16 @@ def get_path_obj(path_str):
     return Path(path_str)
 
 def process_bedgraph_content(content):
-    """Process bedgraph content from string instead of file"""
+    """
+    Normalize BedGraph text (already in memory).
+
+    Steps:
+      - Strip comments / blank lines.
+      - Parse chrom,start,end,value.
+      - Skip NaN / inf.
+      - Sort and fill small intra chrom gaps (< GAP_LENGTH_LIMIT) with zero lines.
+    Returns empty string if no valid regions.
+    """
     lines = [line.strip() for line in content.splitlines() if line.strip() and not line.startswith('#')]
     number_of_bed_fields = 4  # BEDGRAPH has 4 fields: chrom, start, end, value
     regions = []
@@ -44,10 +85,19 @@ def process_bedgraph_content(content):
         return ""
 
     regions.sort(key=lambda x: (x[0], x[1]))
+
+    # ---------------------------------------------------------------------------
+    # Constants
+    # ---------------------------------------------------------------------------
     dense_lines = []
     current_pos = 0
     current_chrom = ""
     gap_length_limit = 1048576  # 1MB
+
+    # ---------------------------------------------------------------------------
+    # Content normalization helpers
+    # ---------------------------------------------------------------------------
+
     for chrom, start, end, value in regions:
         if chrom != current_chrom:
             current_chrom = chrom
@@ -60,7 +110,11 @@ def process_bedgraph_content(content):
     return '\n'.join(dense_lines)
 
 def process_junction_content(content):
-    """Process junction content from string instead of file"""
+    """
+    Normalize junction BED content (already in memory) to 6 mandatory columns:
+      chrom  start  end  name  score  strand
+    Retains motif= and uniquely_mapped= metadata if present.
+    """
     minimal_lines = []
     min_junction_content_fields = 3
 
@@ -103,7 +157,7 @@ def process_junction_content(content):
     return '\n'.join(minimal_lines)
 
 def convert_bedgraph_to_dense_content(filepath):
-    """Convert sparse BEDGRAPH to denser format by binning/interpolating"""
+    """File based variant of process_bedgraph_content for existing BedGraph files."""
     path_obj = get_path_obj(filepath)
     with path_obj.open('r') as f:
         lines = [line.strip() for line in f if line.strip() and not line.startswith('#')]
@@ -193,6 +247,11 @@ def convert_junction_bed_to_minimal_content(filepath):
 
     return '\n'.join(minimal_lines)
 
+
+# ---------------------------------------------------------------------------
+# Compression / parsing helpers
+# ---------------------------------------------------------------------------
+
 def compress_content(content):
     """Compress content and return base64 encoded string"""
     if not content:
@@ -281,7 +340,12 @@ def generate_html(compressed_tracks, genome="hg38", page_title="IGV.js Viewer",
     return html_content
 
 def extract_file_data(file_string):
-    """Extract data from file string using regex"""
+    """
+    Parse structured parts out of an IGV HTML filename.
+
+    Expected pattern:
+      igv_<chr>_<pos>_<ref>_<alt>_UBERON_<uberon>_<tissue>.html
+    """
     regex = r'igv_(?P<chr>.*?)_(?P<pos>.*?)_(?P<ref>.*?)_(?P<alt>.*?)_UBERON_(?P<uberon>.*?)_(?P<tissue>.*?)\.html$'
     match = re.search(regex, file_string)
 
@@ -297,10 +361,31 @@ def extract_file_data(file_string):
         }
     return None
 
-def create_open_button(file_string):
-    """Create the Open button"""
+def create_open_button(file_string, output_root):
+    """
+    Return HTML snippet for a button opening the provided file in a new tab
+    using the Google Cloud Storage browser URL.
+    NOTE: This requires the user to be signed into an authorized Google account.
+    """
+    # Example output_root: gs://cpg-kidgen-test-web/alphagenome/100_genes_test/html_output
+    # Extract the bucket and path part after 'gs://'
+    if output_root.startswith("gs://"):
+        # Use regex to capture the bucket name and the path
+        match = re.match(r"gs://([^/]+)/(.+)", output_root)
+        if match:
+            bucket_name = match.group(1)  # e.g., cpg-kidgen-test-web
+            path_after_bucket = match.group(2) # e.g., alphagenome/100_genes_test/html_output
+            # Construct the GCS browser URL
+            gcs_browser_url = f"https://storage.cloud.google.com/{bucket_name}/{path_after_bucket}/{file_string}"
+        else:
+            # Handle case where the gs:// format is unexpected
+            raise ValueError(f"Invalid output_root format: {output_root}")
+    else:
+        # Handle case where output_root doesn't start with gs://
+        raise ValueError(f"output_root does not appear to be a GCS path (starts with gs://): {output_root}")
+
     return f"""
-        <button onclick="window.open('{file_string}', '_blank')"
+        <button onclick="window.open('{gcs_browser_url}', '_blank')"
                 style="background-color: #4CAF50; color: white; padding: 8px 16px; border: none;
                        border-radius: 4px; cursor: pointer; font-family: 'Trebuchet MS', Trebuchet, Arial, sans-serif;"
                 onmouseover="this.style.backgroundColor='#45a049'"
@@ -309,8 +394,12 @@ def create_open_button(file_string):
         </button>
     """
 
-def create_index_html(output_html_files, index_template_path="src/index_template.html"):
-    """Create the index.html file using a template"""
+def create_index_html(output_html_files,output_root ,index_template_path="src/index_template.html"):
+    """
+    Build consolidated index HTML referencing all per variant IGV pages.
+
+    Only files matching expected naming convention are tabulated.
+    """
     template_path_obj = get_path_obj(index_template_path)
     with template_path_obj.open('r') as f:
         template = f.read()
@@ -328,7 +417,7 @@ def create_index_html(output_html_files, index_template_path="src/index_template
                     <td>{file_data['alt']}</td>
                     <td>{file_data['uberon']}</td>
                     <td>{file_data['tissue']}</td>
-                    <td>{create_open_button(file_string)}</td>
+                    <td>{create_open_button(file_string,output_root)}</td>
                 </tr>
             """
 
@@ -336,8 +425,24 @@ def create_index_html(output_html_files, index_template_path="src/index_template
     index_content = template.replace('<!-- ROWS_WILL_BE_INSERTED_HERE -->', table_rows)
 
     return index_content
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
 
 def main():
+    """
+    CLI entrypoint.
+
+    Usage:
+        python embedder.py file_list.txt output_dir
+
+    file_list.txt:
+        One absolute or relative path per line pointing to track files.
+
+    Groups files by (variant, UBERON) extracted from their paths and generates:
+      - One IGV HTML per group.
+      - Master index.html with links.
+    """
     if len(sys.argv) != 3:
         print("Usage: python3 embed_tracks.py <file_list.txt> <output_root>")
         sys.exit(1)
@@ -386,7 +491,7 @@ def main():
         output_html_files.append(output_file_path.name)
         print(f"HTML generated: {output_file_path} with {len(compressed_tracks)} tracks.")
 
-    index_content = create_index_html(output_html_files)
+    index_content = create_index_html(output_html_files,output_root)
     index_file_path = output_root / "index.html"
     with index_file_path.open('w') as f:
         f.write(index_content)

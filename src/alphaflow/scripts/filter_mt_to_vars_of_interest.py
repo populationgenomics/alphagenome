@@ -1,24 +1,37 @@
 """
-Script for reading in a seqr_loader-format MatrixTable, filtering to consequences and genes of interest, and writing
-the result out as a TSV file.
+Variant MatrixTable filtering utility.
 
-CLI Parameters:
-- `-i`: Path to the input MatrixTable.
-- `--out`: Output path for the resulting TSV file.
+Reads a seqr_loader-format Hail MatrixTable and applies a series of configurable
+filters to retain rare variants of interest within user-specified genes and
+functional consequence classes. Outputs a deduplicated, minimal TSV describing
+each retained variant.
 
-Filter parameters are mediated through a configuration file, allowing for adjustment without changing the code:
-- `alphagenome_params.genes`: List of gene IDs to filter by.
-- `alphagenome_params.callset_af`: Allele frequency threshold for filtering variants in the callset (default: 0.01).
-- `alphagenome_params.pop_af`: Allele frequency threshold for filtering variants in the population (default: 0.01).
-- `alphagenome_params.gq_threshold`: Genotype quality threshold for filtering variants (default: 35).
-- `alphagenome_params.consequences`: List of functional consequences to filter by
+Filtering steps (in order):
+1. Optional gene filter: keep rows whose transcript consequence gene IDs
+   intersect user-provided ENSG list (`alphagenome_params.genes`).
+2. Callset allele frequency filter: keep variants with info.AF[0] <
+   `alphagenome_params.callset_af` (default 0.01).
+3. Population (gnomAD) allele frequency filter: keep variants whose gnomAD AF <
+   `alphagenome_params.pop_af` (default 0.001).
+4. Variant QC: compute `variant_qc` and enforce mean GQ >
+   `alphagenome_params.gq_threshold` (default 35).
+5. Consequence filtering: explode transcript consequences and optionally retain
+   rows where any VEP consequence term is in
+   `alphagenome_params.consequences` (empty => no filtering).
+6. Row-level projection & deduplication on CHROM, POS, REF, ALT, ANNOTATIONS.
 
-It exports deduplicated variant information to a TSV file.
+Assumptions:
+- `mt.geneIds` exists (array/set of gene IDs per variant).
+- `mt.info.AF` is an array-like with allele frequency at index 0.
+- `mt.gnomad_genomes.AF` holds population AF (scalar).
+- `mt.vep.transcript_consequences` follows standard VEP JSON structure.
 
-Possible improvements:
-Use more granular allele frequency thresholds (e.g., population-specific AF)
-Filter by additional functional consequences (e.g., missense, LoF)
-Filter by genomic intervals (e.g., exons, promoters)
+CLI:
+    python filter_mt_to_vars_of_interest.py -i input.mt --out output.tsv
+
+Potential extensions (not implemented):
+- Interval-based filtering
+- Additional genotype quality or depth filters
 """
 
 from argparse import ArgumentParser
@@ -28,11 +41,13 @@ from cpg_utils.hail_batch import init_batch
 
 import hail as hl
 
-# Default values
+# Default threshold / parameter fallbacks (overridden by config if present)
 POP_AF = 0.001
 CALLSET_AF = 0.01
 GQ_THRESHOLD = 35
-CSQ: list[str] = []  # default consequences list (empty)
+CSQ: list[str] = [] # Empty => no consequence filtering unless provided
+
+# Retrieve gene list once at module import (empty list if not configured)
 gene_list=config.config_retrieve(['alphagenome_params', 'genes'], [])
 
 def filter_to_gene_ids(
@@ -40,8 +55,20 @@ def filter_to_gene_ids(
     gene_ids: set[str],
 ) -> hl.MatrixTable:
     """
-    Reads a set of ENSG strings as a hl.Set, and filters the MatrixTable to rows where at least one of the transcript
-    consequences has a gene ID in the set.
+    Filter MatrixTable rows to those whose transcript consequences include
+    at least one gene ID from the provided collection.
+
+    Parameters
+    ----------
+    mt : hl.MatrixTable
+        Input MatrixTable containing a row field `geneIds` (array / set of ENSG IDs).
+    gene_ids : set[str]
+        Set of ENSG identifiers to retain.
+
+    Returns
+    -------
+    hl.MatrixTable
+        Filtered MatrixTable restricted to variants with any overlapping gene ID.
     """
     # turn the python set of Strings into a Hail Set Expression
     hl_gene_set = hl.set(gene_ids)
@@ -55,14 +82,23 @@ def main(
     output_path: str,
 ):
     """
+    Execute the filtering workflow and export a deduplicated TSV.
+
     Parameters
-    -----------
-    mt_path : path to input MatrixTable
-    output_path : output location of a TSV file
+    ----------
+    mt_path : str
+        Path to input Hail MatrixTable (.mt).
+    output_path : str
+        Destination TSV path (will be overwritten). Use .tsv suffix for clarity.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the input MatrixTable path is invalid.
     """
-
+    # Load MatrixTable
     mt = hl.read_matrix_table(mt_path)
-
+    # Step 1: Optional gene filtering
     if gene_list:
         mt = filter_to_gene_ids(mt, gene_list)
     else:
@@ -85,6 +121,7 @@ def main(
         filtered_mt.variant_qc.gq_stats.mean
         > config.config_retrieve(['alphagenome_params', 'gq_threshold'], GQ_THRESHOLD)
     )
+    # Explode transcript consequences for consequence-based filtering
     exploded = filtered_mt_gq.explode_rows(filtered_mt_gq.vep.transcript_consequences)
 
     if config.config_retrieve(['alphagenome_params', 'consequences'], CSQ):
@@ -109,7 +146,7 @@ def main(
 
     deduped = selected.key_by('CHROM', 'POS', 'REF', 'ALT', 'ANNOTATIONS').select().distinct()
 
-    # Re-key by the selected fields to remove duplicates
+    # Export as TSV (Hail chooses separator based on file extension)
     deduped.export(output_path)
 
 
@@ -124,6 +161,7 @@ if __name__ == '__main__':
 
     args = parser.parse_args()
 
+    # Initialize Hail batch / context (uses project configuration)
     init_batch()
 
     main(

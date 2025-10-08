@@ -1,17 +1,29 @@
 """
 AlphaGenome BedGraph Plotter
 
-This module generates browser-compatible genomic tracks from AlphaGenome API predictions
-to visualize the functional impact of splice site variants. It creates BedGraph files
-for splice sites, splice site usage, RNA-seq data, and BED files for junction visualization.
+Generates IGV / browser compatible genomic tracks (BedGraph + BED) from
+AlphaGenome model predictions for:
+  - RNA-seq signal (reference / alternate / delta)
+  - Splice site probability tracks
+  - Splice site usage tracks
+  - Splice junction arcs (BED)
 
-Example:
-    python alphagenome_bedgraph_plotter.py \
-        --var_file variants.tsv \
-        --output_root ./tracks \
-        --ontology UBERON:0001134 \
+Workflow (high level):
+1. Read a TSV of variants (required columns: CHROM, POS, REF, ALT).
+2. Pre-filter variants by splice site usage scores (single scorer) vs threshold.
+3. For each ontology: batch variants, request model predictions, and write tracks.
+4. Produce a manifest of generated files and (optionally) a TSV of significant scores.
 
-Required TSV columns: CHROM, POS, REF, ALT
+Design notes:
+- Track generation is split into small classes for cohesion.
+- Multiprocessing pools operate per batch to limit memory retention.
+- Output directory hierarchy: <output_root>/<variants_file_stem>/<variant>/<ONTOLOGY:biosample>/<track_type>/*.bedgraph
+- Cloud paths are supported via cloudpathlib; local dirs are created conditionally.
+
+Potential improvements (not implemented):
+- Retry / backoff on API errors.
+- Streaming write of significant results.
+- Configurable thresholds per ontology.
 """
 
 # ruff: noqa: PD011, PLR0915, ARG002
@@ -31,7 +43,13 @@ from alphagenome.models import dna_client, variant_scorers
 from cloudpathlib.anypath import to_anypath
 from google.cloud import secretmanager
 from pyfaidx import Fasta
-# Load from JSON file
+# ---------------------------------------------------------------------------
+# Configuration / globals
+# ---------------------------------------------------------------------------
+
+
+
+# Load from JSON file translation of uberon codes to readable biosample names
 
 with open('src/ontology_to_biosample_mapping.json') as file:
     ontology_to_biosample = json.load(file)
@@ -48,6 +66,10 @@ response = client.access_secret_version(request=request)
 
 # Return the secret payload as a string
 api_key=response.payload.data.decode("UTF-8")
+
+# ---------------------------------------------------------------------------
+# Utility functions
+# ---------------------------------------------------------------------------
 
 def load_variants_table(path: str) -> list[genome.Variant]:
     """Load variants from a TSV file.
@@ -82,15 +104,21 @@ def load_variants_table(path: str) -> list[genome.Variant]:
     return variants
 
 class BedGraphWriter:
-    """Handles creation and writing of BedGraph files with track metadata.
+    """
+    Responsible for constructing destination paths and writing BedGraph files.
 
-    This class manages the output directory structure and generates properly
-    formatted BedGraph files with browser-compatible headers and styling.
+    Directory structure:
+        <output_root>/<variants_file_stem>/<variant>/<ontology:biosample>/<track_group>/*.bedgraph
 
-    Attributes:
-        output_root: Root directory for all output files (can be a GCS URI)
-        bedgraph_dir: Main directory for BedGraph files
-        track_colors: Color mapping for different track types
+    Track naming conventions:
+        - RNA-seq: rna_seq_<track_type>_<track_name>.bedgraph
+        - Splice sites / usage: <track_type>_<track_name>.bedgraph
+        - Junctions: <track_type>_<track_name>.bed
+
+    Args:
+        var_file: Original variants TSV path (used to derive root subdir).
+        output_root: Root output directory or cloud prefix.
+        ontology: Current ontology term (used within directory path).
     """
 
     def __init__(
@@ -116,7 +144,19 @@ class BedGraphWriter:
         }
 
     def get_output_path(self, variant, track_name: str, track_type: str, ontology: str, output_type: str) -> str:
-        """Determine output path organized by variant."""
+        """
+        Compute hierarchical output path for a track.
+
+        Args:
+            variant: Variant object (stringified for directory naming).
+            track_name: Human-readable source track name.
+            track_type: reference|alternate|delta.
+            ontology: Ontology CURIE.
+            output_type: rna_seq|splice_sites|splice_site_usage|junctions.
+
+        Returns:
+            Full path (local or cloud).
+        """
         def replace_spaces(text) -> str:
             """Replace spaces with underscores in text."""
             if text is None:
@@ -215,13 +255,19 @@ class BedGraphWriter:
         return output_path
 
     def _create_header(self, interval) -> list[str]:
-        """Create BedGraph header with browser settings."""
+        """Return simple header lines (browser directives minimized for igv.js)."""
         return [
             '#gffTags',  # igv.js prefers this over browser directives
         ]
 
     def _create_track_line(self, track_name: str, track_type: str = 'reference') -> str:
-        """Create track definition line with styling."""
+        """
+        Construct the BedGraph track definition line.
+
+        IGV attributes chosen:
+            - graphType=points: better for sparse spike signals.
+            - autoScale=false + viewLimits: stable axis.
+        """
         # Get colors based on track type
         color = self.track_colors.get(track_type, (self.positive_color, self.negative_color))
 
@@ -236,10 +282,16 @@ class BedGraphWriter:
         )
 
     def _compress_values(self, values, chrom: str, start: int) -> list[tuple[str, int, int, float]]:
-        """Compress adjacent similar values into regions."""
+        """
+        Merge adjacent positions with similar numeric values (within 2% dynamic range)
+        to reduce file size.
+
+        Returns:
+            List of (chrom, start, end, value) segments.
+        """
         if len(values) == 0:
             return []
-
+        # Determine minimal difference threshold relative to dynamic range
         data_range = np.nanmax(values) - np.nanmin(values)
         min_delta = data_range * 0.02
 
@@ -265,10 +317,12 @@ class BedGraphWriter:
 
 
 class BaseTrackGenerator:
-    """Base class for track generators with shared functionality.
+    """
+    Common utilities shared by different track generator subclasses.
 
-    Provides common methods for value processing, indel realignment,
-    and array manipulation used by all track generator subclasses.
+    Responsibilities:
+        - Indel realignment of alternate track arrays.
+        - Extraction / transformation helpers.
     """
 
     def __init__(self, bedgraph_writer: BedGraphWriter):
@@ -699,7 +753,15 @@ class JunctionTrackGenerator:
 
 
 def process_variant_with_globals(args):
-    """Process a single variant with global generators"""
+    """
+    Worker helper for multiprocessing: reconstructs writers in child process.
+
+    Args tuple:
+        (variant_prediction, variant_obj, interval, ontology, (var_file, output_root), genome_fasta_path)
+
+    Returns:
+        List of generated file paths.
+    """
     variant_prediction, var, interval, ontology, writer_args, genome_fasta_path = args
 
     # Reconstruct the writers inside the worker process
@@ -737,11 +799,14 @@ def main(var_file: str, output_root: str, ontologies: list[str], genome_fasta_pa
         output_root: Root directory for output files
         ontologies: List of ontology terms to process (e.g., ['UBERON:0001134'])
 
-    Returns:
-        List of paths to all generated track files, or None if no variants qualify
+    Steps:
+        1. Load variants.
+        2. Single scorer pre-filter by splice site usage above THRESHOLD.
+        3. For each ontology: batch prediction + track generation (parallel).
+        4. Write summary TSV + generated tracks list.
 
-    Raises:
-        FileNotFoundError: If variant file doesn't exist
+    Returns:
+        List of all generated track paths, or None if no variants pass the filter.
     """
     model = dna_client.create(api_key)
     variants = load_variants_table(var_file)
