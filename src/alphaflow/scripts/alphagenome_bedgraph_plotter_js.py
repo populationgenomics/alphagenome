@@ -334,7 +334,7 @@ class RNAseqTrackGenerator(BaseTrackGenerator):
     def __init__(self, bedgraph_writer: BedGraphWriter):
         super().__init__(bedgraph_writer)
 
-    def generate_all_tracks(self, variant, interval, scores, ontology: str) -> list[Path]:
+    def generate_all_tracks(self, variant, interval, scores, ontology: str) -> list[str]:
         """Generate all RNA-seq tracks for a variant.
 
         Creates reference, alternate, and delta tracks for each RNA-seq
@@ -353,7 +353,7 @@ class RNAseqTrackGenerator(BaseTrackGenerator):
         if not hasattr(scores.reference, 'rna_seq'):
             return []
 
-        generated_files = []
+        generated_files: list[str] = []
 
         for index in range(scores.reference.rna_seq.num_tracks):
             track_name = scores.reference.rna_seq.names[index]
@@ -369,18 +369,18 @@ class RNAseqTrackGenerator(BaseTrackGenerator):
 
         return generated_files
 
-    def _generate_reference_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> Path:
+    def _generate_reference_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> str:
         """Generate reference sequence track."""
         ref_series = self._get_values_array(scores.reference.rna_seq.values, index)
         return self.writer.write_bedgraph(variant, interval, ref_series, track_name, 'rna_seq', ontology, 'reference')
 
-    def _generate_alternate_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> Path:
+    def _generate_alternate_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> str:
         """Generate alternate sequence track with indel realignment."""
         alt_raw = [val[index] for val in scores.alternate.rna_seq.values]
         alt_series = self._process_track_values(variant, interval, alt_raw)
         return self.writer.write_bedgraph(variant, interval, alt_series, track_name, 'rna_seq', ontology, 'alternate')
 
-    def _generate_delta_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> Path:
+    def _generate_delta_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> str:
         """Generate delta (difference) track."""
         ref_series = self._get_values_array(scores.reference.rna_seq.values, index)
         alt_raw = [val[index] for val in scores.alternate.rna_seq.values]
@@ -395,12 +395,12 @@ class SpliceSiteUsageTrackGenerator(BaseTrackGenerator):
     def __init__(self, bedgraph_writer: BedGraphWriter):
         super().__init__(bedgraph_writer)
 
-    def generate_all_tracks(self, variant, interval, scores, ontology: str) -> list[Path]:
+    def generate_all_tracks(self, variant, interval, scores, ontology: str) -> list[str]:
         """Generate reference, alternate, and delta tracks for all splice site usage."""
         if not hasattr(scores.reference, 'splice_sites'):
             return []
 
-        generated_files = []
+        generated_files: list[str] = []
 
         for index in range(scores.reference.splice_sites.num_tracks):
             track_name = scores.reference.splice_sites.names[index]
@@ -416,14 +416,14 @@ class SpliceSiteUsageTrackGenerator(BaseTrackGenerator):
 
         return generated_files
 
-    def _generate_reference_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> Path:
+    def _generate_reference_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> str:
         """Generate reference sequence track."""
         ref_series = self._get_values_array(scores.reference.splice_sites.values, index)
         return self.writer.write_bedgraph(
             variant, interval, ref_series, track_name, 'splice_site_usage', ontology, 'reference'
         )
 
-    def _generate_alternate_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> Path:
+    def _generate_alternate_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> str:
         """Generate alternate sequence track with indel realignment."""
         alt_raw = [val[index] for val in scores.alternate.splice_sites.values]
         alt_series = self._process_track_values(variant, interval, alt_raw)
@@ -431,7 +431,7 @@ class SpliceSiteUsageTrackGenerator(BaseTrackGenerator):
             variant, interval, alt_series, track_name, 'splice_site_usage', ontology, 'alternate'
         )
 
-    def _generate_delta_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> Path:
+    def _generate_delta_track(self, variant, interval, scores, index: int, track_name: str, ontology: str) -> str:
         """Generate delta (difference) track."""
         ref_series = self._get_values_array(scores.reference.splice_sites.values, index)
         alt_raw = [val[index] for val in scores.alternate.splice_sites.values]
@@ -448,12 +448,12 @@ class SpliceSiteTrackGenerator(BaseTrackGenerator):
     def __init__(self, bedgraph_writer: BedGraphWriter):
         super().__init__(bedgraph_writer)
 
-    def generate_all_tracks(self, variant, interval, scores, ontology: str) -> list[Path]:
+    def generate_all_tracks(self, variant, interval, scores, ontology: str) -> list[str]:
         """Generate reference, alternate, and delta tracks for all splice sites."""
         if not hasattr(scores.reference, 'splice_sites'):
             return []
 
-        generated_files = []
+        generated_files: list[str] = []
 
         for index in range(scores.reference.splice_sites.num_tracks):
             track_name = scores.reference.splice_sites.names[index]
@@ -597,7 +597,7 @@ class JunctionTrackGenerator:
         self.writer = bedgraph_writer
         self.genome_fasta = Fasta(genome_fasta_path) if genome_fasta_path else None
 
-    def generate_junction_bed_tracks(self, variant, interval, scores, ontology: str) -> list[Path]:
+    def generate_junction_bed_tracks(self, variant, interval, scores, ontology: str) -> list[str]:
         """Generate BED files for junction visualization from JunctionData.
                 Creates BED12 format files with junction data suitable for
         genome browser sashimi plot visualization.
@@ -617,7 +617,7 @@ class JunctionTrackGenerator:
             - Score values scaled for line thickness
             - Color coding by track type
         """
-        generated_files: list[Path] = []
+        generated_files: list[str] = []
 
         if not hasattr(scores.reference, 'splice_junctions'):
             return generated_files
@@ -646,7 +646,7 @@ class JunctionTrackGenerator:
 
     def _generate_junction_bed_track(
             self, variant, interval, junction_data, track_index: int, track_name: str, track_type: str, ontology: str
-    ) -> Path:
+    ) -> str:
         """Generate a single BED track file for junctions."""
         output_path = self.writer.get_output_path(variant, track_name, track_type, ontology, 'junctions')
         threshold = 0.001  # Minimum score to include junction
