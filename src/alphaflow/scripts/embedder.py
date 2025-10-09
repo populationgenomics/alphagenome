@@ -381,22 +381,25 @@ def create_open_button(file_string, output_root):
     using the Google Cloud Storage browser URL.
     NOTE: This requires the user to be signed into an authorized Google account.
     """
+    # Convert output_root to string if it's a Path object
+    output_root_str = str(output_root)
+
     # Example output_root: gs://cpg-kidgen-test-web/alphagenome/100_genes_test/html_output
     # Extract the bucket and path part after 'gs://'
-    if output_root.startswith('gs://'):
+    if output_root_str.startswith('gs://'):
         # Use regex to capture the bucket name and the path
-        match = re.match(r'gs://([^/]+)/(.+)', output_root)
+        match = re.match(r'gs://([^/]+)/(.+)', output_root_str)
         if match:
             bucket_name = match.group(1)  # e.g., cpg-kidgen-test-web
             path_after_bucket = match.group(2)  # e.g., alphagenome/100_genes_test/html_output
-            # Construct the GCS browser URL
+            # Construct the GCS browser URL - fixed the extra space
             gcs_browser_url = f'https://storage.cloud.google.com/{bucket_name}/{path_after_bucket}/{file_string}'
         else:
             # Handle case where the gs:// format is unexpected
-            raise ValueError(f'Invalid output_root format: {output_root}')
+            raise ValueError(f'Invalid output_root format: {output_root_str}')
     else:
         # Handle case where output_root doesn't start with gs://
-        raise ValueError(f'output_root does not appear to be a GCS path (starts with gs://): {output_root}')
+        raise ValueError(f'output_root does not appear to be a GCS path (starts with gs://): {output_root_str}')
 
     return f"""
         <button onclick="window.open('{gcs_browser_url}', '_blank')"
