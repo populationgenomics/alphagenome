@@ -86,6 +86,7 @@ ignore = [
     "PLR0913", # Too many arguments in function (> 5)
     "C901", # method is too complex (> 10 conditions)
     "N999", # invalid module name (not lower-case and potholes)
+    "PLR2004", # magic value used in comparison
 ]
 
 [tool.ruff.lint.isort]

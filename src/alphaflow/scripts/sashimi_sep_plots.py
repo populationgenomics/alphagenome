@@ -17,7 +17,7 @@ from reportlab.lib.pagesizes import landscape, letter
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
-# ruff: noqa:ARG001,B007,PLR0915,F841,PLR2004
+# ruff: noqa:ARG001,B007,PLR0915,F841
 """
 Script to read a TSV of variants, score them with AlphaGenome, and plot sashimi plots for significant ones.
 This is going to be archived in favor of the more integrated approach using Bedgraphs in IGV.

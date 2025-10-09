@@ -1,5 +1,3 @@
-# ruff: noqa: PLR2004
-# ruff: noqa: RET504
 """
 Track embedding utility.
 
@@ -351,9 +349,7 @@ def generate_html(
     html_content = html_template.replace('{page_title}', page_title)
     html_content = html_content.replace('{header_title}', header_title)
     html_content = html_content.replace('{compressed_tracks_json}', json.dumps(compressed_tracks))
-    html_content = html_content.replace('{igv_config}', igv_config)
-
-    return html_content
+    return html_content.replace('{igv_config}', igv_config)
 
 
 def extract_file_data(file_string):
@@ -441,9 +437,7 @@ def create_index_html(output_html_files, output_root, index_template_path='src/i
             """
 
     # Replace placeholder with actual rows
-    index_content = template.replace('<!-- ROWS_WILL_BE_INSERTED_HERE -->', table_rows)
-
-    return index_content
+    return template.replace('<!-- ROWS_WILL_BE_INSERTED_HERE -->', table_rows)
 
 
 # ---------------------------------------------------------------------------
