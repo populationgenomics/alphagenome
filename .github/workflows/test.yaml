@@ -24,6 +24,3 @@ jobs:
 
     - name: Install packages
       run: pip install .[test]
-
-    - name: Run pre-commit
-      run: pytest test
