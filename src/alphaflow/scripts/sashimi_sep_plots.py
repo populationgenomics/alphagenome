@@ -17,7 +17,7 @@ from reportlab.lib.pagesizes import landscape, letter
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
-# ruff: noqa:ARG001,B007,PLR0915,F841,PLR2004
+# ruff: noqa:ARG001,B007,PLR0915,F841
 """
 Script to read a TSV of variants, score them with AlphaGenome, and plot sashimi plots for significant ones.
 This is going to be archived in favor of the more integrated approach using Bedgraphs in IGV.
@@ -447,7 +447,7 @@ if __name__ == '__main__':
         default='/Users/johass/PycharmProjects/cpg-flow-seqr-loader/src/test_out_sashimi_blood',
     )
     parser.add_argument('--ontology', help='Ontology term to use for scoring', default=['UBERON:0001134'], nargs='+')
-    parser.add_argument('--api_key', help='API key to authenticate',required=True)
+    parser.add_argument('--api_key', help='API key to authenticate', required=True)
 
     args = parser.parse_args()
     main(input_variants=args.i, output_root=args.out, ontology=args.ontology, api_key=args.api_key)

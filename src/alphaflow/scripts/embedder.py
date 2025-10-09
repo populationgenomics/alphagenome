@@ -1,5 +1,3 @@
-# ruff: noqa: PLR2004
-# ruff: noqa: RET504
 """
 Track embedding utility.
 
@@ -28,29 +26,34 @@ Potential extensions (not implemented):
   - Optional gzip of produced HTML pages.
   - Configurable flank size for initial IGV locus.
 """
+
 import base64
 import gzip
+import json
+import re
 import sys
 from math import isnan
 from pathlib import Path
-import json
-import re
+
 import cloudpathlib
 
 # ---------------------------------------------------------------------------
 # Path helpers
 # ---------------------------------------------------------------------------
 
+
 def is_cloud_path(path_str):
     """Check if a path string is a cloud path."""
     cloud_prefixes = ['gs://', 's3://', 'az://', 'http://', 'https://']
     return any(path_str.startswith(prefix) for prefix in cloud_prefixes)
+
 
 def get_path_obj(path_str):
     """Get the appropriate path object (CloudPath or Path) based on the path string."""
     if is_cloud_path(path_str):
         return cloudpathlib.CloudPath(path_str)
     return Path(path_str)
+
 
 def process_bedgraph_content(content):
     """
@@ -78,11 +81,11 @@ def process_bedgraph_content(content):
                 if not (isnan(value) or value in [float('inf'), float('-inf')]):
                     regions.append((chrom, start, end, value))
             except (ValueError, IndexError):
-                print(f"Warning: skipping malformed line {line_num}")
+                print(f'Warning: skipping malformed line {line_num}')
                 continue
 
     if not regions:
-        return ""
+        return ''
 
     regions.sort(key=lambda x: (x[0], x[1]))
 
@@ -91,7 +94,7 @@ def process_bedgraph_content(content):
     # ---------------------------------------------------------------------------
     dense_lines = []
     current_pos = 0
-    current_chrom = ""
+    current_chrom = ''
     gap_length_limit = 1048576  # 1MB
 
     # ---------------------------------------------------------------------------
@@ -103,11 +106,12 @@ def process_bedgraph_content(content):
             current_chrom = chrom
             current_pos = 0
         if start > current_pos and (start - current_pos) < gap_length_limit:
-            dense_lines.append(f"{chrom}\t{current_pos}\t{start}\t0")
-        dense_lines.append(f"{chrom}\t{start}\t{end}\t{value}")
+            dense_lines.append(f'{chrom}\t{current_pos}\t{start}\t0')
+        dense_lines.append(f'{chrom}\t{start}\t{end}\t{value}')
         current_pos = end
 
     return '\n'.join(dense_lines)
+
 
 def process_junction_content(content):
     """
@@ -125,7 +129,7 @@ def process_junction_content(content):
 
         parts = line.split()
         if len(parts) < min_junction_content_fields:
-            print(f"Warning: skipping malformed line {line_num}")
+            print(f'Warning: skipping malformed line {line_num}')
             continue
 
         chrom = parts[0]
@@ -133,11 +137,11 @@ def process_junction_content(content):
             start = int(parts[1])
             end = int(parts[2])
         except ValueError:
-            print(f"Warning: invalid start/end at line {line_num}")
+            print(f'Warning: invalid start/end at line {line_num}')
             continue
 
         col4 = '.'
-        if len(parts) >= 4 and parts[3].strip(): #there is metadata
+        if len(parts) >= 4 and parts[3].strip():  # there is metadata
             metadata = parts[3].split(';')
             filtered = [m for m in metadata if m.startswith(('motif=', 'uniquely_mapped='))]
             if filtered:
@@ -145,16 +149,17 @@ def process_junction_content(content):
 
         try:
             score = int(parts[4]) if len(parts) >= 5 else 1
-            #default to 1 if there arent at least 5 fields
+            # default to 1 if there arent at least 5 fields
         except ValueError:
             score = 1
 
         strand = parts[5] if len(parts) >= 6 and parts[5] in ('+', '-') else '+'
-        #default to '+' if there arent 6 fields or if strand is not +/-
+        # default to '+' if there arent 6 fields or if strand is not +/-
 
-        minimal_lines.append(f"{chrom}\t{start}\t{end}\t{col4}\t{score}\t{strand}")
+        minimal_lines.append(f'{chrom}\t{start}\t{end}\t{col4}\t{score}\t{strand}')
 
     return '\n'.join(minimal_lines)
+
 
 def convert_bedgraph_to_dense_content(filepath):
     """File based variant of process_bedgraph_content for existing BedGraph files."""
@@ -175,26 +180,27 @@ def convert_bedgraph_to_dense_content(filepath):
                 if not (isnan(value) or value in [float('inf'), float('-inf')]):
                     regions.append((chrom, start, end, value))
             except (ValueError, IndexError):
-                print(f"Warning: skipping malformed line {line_num} in {filepath}")
+                print(f'Warning: skipping malformed line {line_num} in {filepath}')
                 continue
 
     if not regions:
-        return ""
+        return ''
 
     regions.sort(key=lambda x: (x[0], x[1]))
     dense_lines = []
     current_pos = 0
-    current_chrom = ""
+    current_chrom = ''
     for chrom, start, end, value in regions:
         if chrom != current_chrom:
             current_chrom = chrom
             current_pos = 0
         if start > current_pos and (start - current_pos) < 1000000:
-            dense_lines.append(f"{chrom}\t{current_pos}\t{start}\t0")
-        dense_lines.append(f"{chrom}\t{start}\t{end}\t{value}")
+            dense_lines.append(f'{chrom}\t{current_pos}\t{start}\t0')
+        dense_lines.append(f'{chrom}\t{start}\t{end}\t{value}')
         current_pos = end
 
     return '\n'.join(dense_lines)
+
 
 def convert_junction_bed_to_minimal_content(filepath):
     """
@@ -215,7 +221,7 @@ def convert_junction_bed_to_minimal_content(filepath):
             # Split on any whitespace (spaces or tabs)
             parts = line.split()
             if len(parts) < 3:
-                print(f"Warning: skipping malformed line {line_num} in {filepath}: {line}")
+                print(f'Warning: skipping malformed line {line_num} in {filepath}: {line}')
                 continue
 
             chrom = parts[0]
@@ -223,7 +229,7 @@ def convert_junction_bed_to_minimal_content(filepath):
                 start = int(parts[1])
                 end = int(parts[2])
             except ValueError:
-                print(f"Warning: invalid start/end at line {line_num} in {filepath}: {line}")
+                print(f'Warning: invalid start/end at line {line_num} in {filepath}: {line}')
                 continue
 
             # Column 4: preserve motif= or uniquely_mapped= if present
@@ -243,7 +249,7 @@ def convert_junction_bed_to_minimal_content(filepath):
             # Column 6: strand
             strand = parts[5] if len(parts) >= 6 and parts[5] in ('+', '-') else '+'
 
-            minimal_lines.append(f"{chrom}\t{start}\t{end}\t{col4}\t{score}\t{strand}")
+            minimal_lines.append(f'{chrom}\t{start}\t{end}\t{col4}\t{score}\t{strand}')
 
     return '\n'.join(minimal_lines)
 
@@ -252,12 +258,14 @@ def convert_junction_bed_to_minimal_content(filepath):
 # Compression / parsing helpers
 # ---------------------------------------------------------------------------
 
+
 def compress_content(content):
     """Compress content and return base64 encoded string"""
     if not content:
-        content = "chr1\t0\t1000\t0"
+        content = 'chr1\t0\t1000\t0'
     compressed = gzip.compress(content.encode('utf-8'))
     return base64.b64encode(compressed).decode('utf-8')
+
 
 def extract_variant_uberon(path_str):
     """
@@ -292,8 +300,14 @@ def extract_variant_uberon(path_str):
     return variant, uberon
 
 
-def generate_html(compressed_tracks, genome="hg38", page_title="IGV.js Viewer",
-                  header_title="IGV.js Viewer", variant=None, template_path="src/igv_template.html"):
+def generate_html(
+    compressed_tracks,
+    genome='hg38',
+    page_title='IGV.js Viewer',
+    header_title='IGV.js Viewer',
+    variant=None,
+    template_path='src/igv_template.html',
+):
     """Generate IGV.js HTML with embedded tracks and custom title/header"""
 
     template_path_obj = get_path_obj(template_path)
@@ -312,7 +326,7 @@ def generate_html(compressed_tracks, genome="hg38", page_title="IGV.js Viewer",
                 # Create 1MB window centered on variant (500kb each side)
                 start = max(1, pos - 500000)
                 end = pos + 500000
-                locus = f"{chrom}:{start}-{end}"
+                locus = f'{chrom}:{start}-{end}'
             except ValueError:
                 pass
 
@@ -329,15 +343,14 @@ def generate_html(compressed_tracks, genome="hg38", page_title="IGV.js Viewer",
         igv_config += f""",
             locus: '{locus}'"""
 
-    igv_config += "\n        }"
+    igv_config += '\n        }'
 
     # Replace placeholders in the template using string replacement
     html_content = html_template.replace('{page_title}', page_title)
     html_content = html_content.replace('{header_title}', header_title)
     html_content = html_content.replace('{compressed_tracks_json}', json.dumps(compressed_tracks))
-    html_content = html_content.replace('{igv_config}', igv_config)
+    return html_content.replace('{igv_config}', igv_config)
 
-    return html_content
 
 def extract_file_data(file_string):
     """
@@ -357,9 +370,10 @@ def extract_file_data(file_string):
             'alt': match.group('alt'),
             'uberon': match.group('uberon'),
             'tissue': match.group('tissue'),
-            'filename': file_string
+            'filename': file_string,
         }
     return None
+
 
 def create_open_button(file_string, output_root):
     """
@@ -369,20 +383,20 @@ def create_open_button(file_string, output_root):
     """
     # Example output_root: gs://cpg-kidgen-test-web/alphagenome/100_genes_test/html_output
     # Extract the bucket and path part after 'gs://'
-    if output_root.startswith("gs://"):
+    if output_root.startswith('gs://'):
         # Use regex to capture the bucket name and the path
-        match = re.match(r"gs://([^/]+)/(.+)", output_root)
+        match = re.match(r'gs://([^/]+)/(.+)', output_root)
         if match:
             bucket_name = match.group(1)  # e.g., cpg-kidgen-test-web
-            path_after_bucket = match.group(2) # e.g., alphagenome/100_genes_test/html_output
+            path_after_bucket = match.group(2)  # e.g., alphagenome/100_genes_test/html_output
             # Construct the GCS browser URL
-            gcs_browser_url = f"https://storage.cloud.google.com/{bucket_name}/{path_after_bucket}/{file_string}"
+            gcs_browser_url = f'https://storage.cloud.google.com/{bucket_name}/{path_after_bucket}/{file_string}'
         else:
             # Handle case where the gs:// format is unexpected
-            raise ValueError(f"Invalid output_root format: {output_root}")
+            raise ValueError(f'Invalid output_root format: {output_root}')
     else:
         # Handle case where output_root doesn't start with gs://
-        raise ValueError(f"output_root does not appear to be a GCS path (starts with gs://): {output_root}")
+        raise ValueError(f'output_root does not appear to be a GCS path (starts with gs://): {output_root}')
 
     return f"""
         <button onclick="window.open('{gcs_browser_url}', '_blank')"
@@ -394,7 +408,8 @@ def create_open_button(file_string, output_root):
         </button>
     """
 
-def create_index_html(output_html_files,output_root ,index_template_path="src/index_template.html"):
+
+def create_index_html(output_html_files, output_root, index_template_path='src/index_template.html'):
     """
     Build consolidated index HTML referencing all per variant IGV pages.
 
@@ -405,7 +420,7 @@ def create_index_html(output_html_files,output_root ,index_template_path="src/in
         template = f.read()
 
     # Generate table rows
-    table_rows = ""
+    table_rows = ''
     for file_string in output_html_files:
         file_data = extract_file_data(file_string)
         if file_data:
@@ -417,17 +432,18 @@ def create_index_html(output_html_files,output_root ,index_template_path="src/in
                     <td>{file_data['alt']}</td>
                     <td>{file_data['uberon']}</td>
                     <td>{file_data['tissue']}</td>
-                    <td>{create_open_button(file_string,output_root)}</td>
+                    <td>{create_open_button(file_string, output_root)}</td>
                 </tr>
             """
 
     # Replace placeholder with actual rows
-    index_content = template.replace('<!-- ROWS_WILL_BE_INSERTED_HERE -->', table_rows)
+    return template.replace('<!-- ROWS_WILL_BE_INSERTED_HERE -->', table_rows)
 
-    return index_content
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
+
 
 def main():
     """
@@ -444,7 +460,7 @@ def main():
       - Master index.html with links.
     """
     if len(sys.argv) != 3:
-        print("Usage: python3 embed_tracks.py <file_list.txt> <output_root>")
+        print('Usage: python3 embed_tracks.py <file_list.txt> <output_root>')
         sys.exit(1)
 
     file_list_path = sys.argv[1]
@@ -459,7 +475,7 @@ def main():
         # Use full path (not just the basename)
         variant, uberon = extract_variant_uberon(filepath)
         if not variant or not uberon:
-            print(f"Skipping file (cannot extract variant/UBERON): {filepath}")
+            print(f'Skipping file (cannot extract variant/UBERON): {filepath}')
             continue
         key = (variant, uberon)
         grouped_files.setdefault(key, []).append(filepath)
@@ -469,33 +485,33 @@ def main():
         compressed_tracks = {}
         for filepath in files:
             fname = get_path_obj(filepath).stem
-            print(f"Processing: {filepath}")
+            print(f'Processing: {filepath}')
             path_obj = get_path_obj(filepath)
             with path_obj.open('r') as f:
                 file_content = f.read()
-            if "junction" in fname.lower():
+            if 'junction' in fname.lower():
                 content = process_junction_content(file_content)
             else:
                 content = process_bedgraph_content(file_content)
             compressed_tracks[fname] = compress_content(content)
 
-        page_title = f"{variant} - {uberon}"
-        header_title = f"Variant: {variant} | Tissue: {uberon}"
+        page_title = f'{variant} - {uberon}'
+        header_title = f'Variant: {variant} | Tissue: {uberon}'
 
         safe_variant = variant.replace(':', '_').replace('>', '_')
         safe_uberon = uberon.replace(':', '_')
-        output_file_path = output_root / f"igv_{safe_variant}_{safe_uberon}.html"
+        output_file_path = output_root / f'igv_{safe_variant}_{safe_uberon}.html'
         with output_file_path.open('w') as f:
-            f.write(generate_html(compressed_tracks, page_title=page_title,
-                                  header_title=header_title, variant=variant))
+            f.write(generate_html(compressed_tracks, page_title=page_title, header_title=header_title, variant=variant))
         output_html_files.append(output_file_path.name)
-        print(f"HTML generated: {output_file_path} with {len(compressed_tracks)} tracks.")
+        print(f'HTML generated: {output_file_path} with {len(compressed_tracks)} tracks.')
 
-    index_content = create_index_html(output_html_files,output_root)
-    index_file_path = output_root / "index.html"
+    index_content = create_index_html(output_html_files, output_root)
+    index_file_path = output_root / 'index.html'
     with index_file_path.open('w') as f:
         f.write(index_content)
-    print(f"Master index generated: {index_file_path} with {len(output_html_files)} links.")
+    print(f'Master index generated: {index_file_path} with {len(output_html_files)} links.')
 
-if __name__ == "__main__":
+
+if __name__ == '__main__':
     main()

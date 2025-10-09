@@ -36,19 +36,19 @@ Potential extensions (not implemented):
 
 from argparse import ArgumentParser
 
+import hail as hl
 from cpg_utils import config
 from cpg_utils.hail_batch import init_batch
-
-import hail as hl
 
 # Default threshold / parameter fallbacks (overridden by config if present)
 POP_AF = 0.001
 CALLSET_AF = 0.01
 GQ_THRESHOLD = 35
-CSQ: list[str] = [] # Empty => no consequence filtering unless provided
+CSQ: list[str] = []  # Empty => no consequence filtering unless provided
 
 # Retrieve gene list once at module import (empty list if not configured)
-gene_list=config.config_retrieve(['alphagenome_params', 'genes'], [])
+gene_list = config.config_retrieve(['alphagenome_params', 'genes'], [])
+
 
 def filter_to_gene_ids(
     mt: hl.MatrixTable,
@@ -102,8 +102,7 @@ def main(
     if gene_list:
         mt = filter_to_gene_ids(mt, gene_list)
     else:
-        print("No gene IDs provided")
-
+        print('No gene IDs provided')
 
     # Filter for rare variants within the callset
     filtered_mt = mt.filter_rows(
@@ -129,10 +128,10 @@ def main(
         results = exploded.filter_rows(
             exploded.vep.transcript_consequences.consequence_terms.any(
                 lambda term: interesting_consequences.contains(term)
-            ))
+            )
+        )
     else:
         results = exploded
-
 
     # only need the rows
     results = results.rows()
@@ -142,7 +141,8 @@ def main(
         POS=results.locus.position,
         REF=results.alleles[0],
         ALT=results.alleles[1],
-        ANNOTATIONS=hl.delimit(results.vep.transcript_consequences.consequence_terms))
+        ANNOTATIONS=hl.delimit(results.vep.transcript_consequences.consequence_terms),
+    )
 
     deduped = selected.key_by('CHROM', 'POS', 'REF', 'ALT', 'ANNOTATIONS').select().distinct()
 
