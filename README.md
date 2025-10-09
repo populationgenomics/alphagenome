@@ -1,5 +1,3 @@
-```markdown
-
 ## AlphaGenome variant scoring, track generation, and IGV embedding
 
 This repository now includes a mini pipeline to:
@@ -93,4 +91,3 @@ The scripts are designed to work together in a pipeline:
 
 
 All scripts support cloud storage paths and include proper error handling for genomic data analysis workflows.
-```
