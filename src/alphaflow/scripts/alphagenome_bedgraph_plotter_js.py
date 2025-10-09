@@ -43,10 +43,10 @@ from alphagenome.models import dna_client, variant_scorers
 from cloudpathlib.anypath import to_anypath
 from google.cloud import secretmanager
 from pyfaidx import Fasta
+
 # ---------------------------------------------------------------------------
 # Configuration / globals
 # ---------------------------------------------------------------------------
-
 
 
 # Load from JSON file translation of uberon codes to readable biosample names
@@ -59,17 +59,18 @@ THRESHOLD = 0.001
 client = secretmanager.SecretManagerServiceClient()
 
 # Build the resource name of the secret version
-name = "projects/1051897107465/secrets/alphagenome_api_key/versions/latest"
-request = {"name": name}
+name = 'projects/1051897107465/secrets/alphagenome_api_key/versions/latest'
+request = {'name': name}
 # Access the secret version
 response = client.access_secret_version(request=request)
 
 # Return the secret payload as a string
-api_key=response.payload.data.decode("UTF-8")
+api_key = response.payload.data.decode('UTF-8')
 
 # ---------------------------------------------------------------------------
 # Utility functions
 # ---------------------------------------------------------------------------
+
 
 def load_variants_table(path: str) -> list[genome.Variant]:
     """Load variants from a TSV file.
@@ -103,6 +104,7 @@ def load_variants_table(path: str) -> list[genome.Variant]:
             )
     return variants
 
+
 class BedGraphWriter:
     """
     Responsible for constructing destination paths and writing BedGraph files.
@@ -134,7 +136,7 @@ class BedGraphWriter:
 
         # Derive base directory name from var_file stem
         var_stem = var_file.split('/')[-1].split('.')[0]
-        self.bedgraph_dir = f"{self.output_root}/{var_stem}"
+        self.bedgraph_dir = f'{self.output_root}/{var_stem}'
 
         # Color mapping for track types
         self.track_colors = {
@@ -157,10 +159,11 @@ class BedGraphWriter:
         Returns:
             Full path (local or cloud).
         """
+
         def replace_spaces(text) -> str:
             """Replace spaces with underscores in text."""
             if text is None:
-                return "unknown"
+                return 'unknown'
             return str(text).replace(' ', '_')
 
         dir_mappings = {
@@ -171,11 +174,12 @@ class BedGraphWriter:
         }
 
         # Group by sample (variant)
-        variant_dir = f"{self.bedgraph_dir}/{replace_spaces(variant)}"
-        ontology_dir_name = (f'{replace_spaces(ontology)}:'
-                             f'{replace_spaces(ontology_to_biosample.get(ontology, "unknown"))}')
-        ontology_dir = f"{variant_dir}/{ontology_dir_name}"
-        specific_dir = f"{ontology_dir}/{replace_spaces(dir_mappings.get(output_type, output_type))}"
+        variant_dir = f'{self.bedgraph_dir}/{replace_spaces(variant)}'
+        ontology_dir_name = (
+            f'{replace_spaces(ontology)}:{replace_spaces(ontology_to_biosample.get(ontology, "unknown"))}'
+        )
+        ontology_dir = f'{variant_dir}/{ontology_dir_name}'
+        specific_dir = f'{ontology_dir}/{replace_spaces(dir_mappings.get(output_type, output_type))}'
 
         if output_type == 'junctions':
             filename = f'{replace_spaces(track_type)}_{replace_spaces(track_name)}.bed'
@@ -185,7 +189,7 @@ class BedGraphWriter:
                 if output_type == 'rna_seq'
                 else f'{replace_spaces(track_type)}_{replace_spaces(track_name)}.bedgraph'
             )
-        output_path = f"{specific_dir}/{filename}"
+        output_path = f'{specific_dir}/{filename}'
 
         # Create parent directories only for local paths
         output_path_obj = to_anypath(output_path)
@@ -198,6 +202,7 @@ class BedGraphWriter:
             Path(output_path).parent.mkdir(parents=True, exist_ok=True)
 
         return output_path
+
     def write_bedgraph(
         self,
         variant: Any,
@@ -548,10 +553,13 @@ class SpliceSiteTrackGenerator(BaseTrackGenerator):
             variant, interval, delta_series, track_name, 'splice_sites', ontology, 'delta'
         )
 
-rc_table = str.maketrans("ACGTacgt", "TGCAtgca")
+
+rc_table = str.maketrans('ACGTacgt', 'TGCAtgca')
+
 
 def reverse_complement(seq):
     return seq.translate(rc_table)[::-1]
+
 
 def extract_splice_motif(chrom, start, end, strand, genome_fasta, variant=None):
     """
@@ -568,16 +576,16 @@ def extract_splice_motif(chrom, start, end, strand, genome_fasta, variant=None):
         Motif string like "GT/AG" or "AT/AG" if variant affects donor site
     """
     if genome_fasta is None:
-        return "unknown"
+        return 'unknown'
 
     try:
         # Get reference sequences
         if strand == '+':
-            donor_seq = genome_fasta[chrom][start:start+2].seq.upper()
-            acceptor_seq = genome_fasta[chrom][end-2:end].seq.upper()
+            donor_seq = genome_fasta[chrom][start : start + 2].seq.upper()
+            acceptor_seq = genome_fasta[chrom][end - 2 : end].seq.upper()
         else:  # negative strand - donor and acceptor are swapped and RC'd
-            donor_seq = reverse_complement(genome_fasta[chrom][end-2:end].seq).upper()
-            acceptor_seq = reverse_complement(genome_fasta[chrom][start:start+2].seq).upper()
+            donor_seq = reverse_complement(genome_fasta[chrom][end - 2 : end].seq).upper()
+            acceptor_seq = reverse_complement(genome_fasta[chrom][start : start + 2].seq).upper()
 
         # Apply variant if it affects the splice sites
         if variant is not None and variant.chromosome == chrom:
@@ -609,8 +617,8 @@ def extract_splice_motif(chrom, start, end, strand, genome_fasta, variant=None):
             else:
                 # For negative strand, we need to check the original (non-RC) sequence
                 # because variants are typically called on the forward strand
-                orig_donor_seq = genome_fasta[chrom][end-2:end].seq.upper()
-                orig_acceptor_seq = genome_fasta[chrom][start:start+2].seq.upper()
+                orig_donor_seq = genome_fasta[chrom][end - 2 : end].seq.upper()
+                orig_acceptor_seq = genome_fasta[chrom][start : start + 2].seq.upper()
 
                 # Check donor region (end-2:end in original coordinates)
                 if end - 2 <= variant_pos_0based < end:
@@ -634,11 +642,12 @@ def extract_splice_motif(chrom, start, end, strand, genome_fasta, variant=None):
                         # Recompute reverse complement with variant
                         acceptor_seq = reverse_complement(''.join(acceptor_list)).upper()
 
-        return f"{donor_seq}/{acceptor_seq}"
+        return f'{donor_seq}/{acceptor_seq}'
 
     except (KeyError, IndexError, ValueError) as e:
-        print(f"Error in extract_splice_motif: {e}")  # For debugging
-        return "unknown"
+        print(f'Error in extract_splice_motif: {e}')  # For debugging
+        return 'unknown'
+
 
 class JunctionTrackGenerator:
     """Generates BED tracks for splice junction visualization.
@@ -699,7 +708,7 @@ class JunctionTrackGenerator:
         return generated_files
 
     def _generate_junction_bed_track(
-            self, variant, interval, junction_data, track_index: int, track_name: str, track_type: str, ontology: str
+        self, variant, interval, junction_data, track_index: int, track_name: str, track_type: str, ontology: str
     ) -> str:
         """Generate a single BED track file for junctions."""
         output_path = self.writer.get_output_path(variant, track_name, track_type, ontology, 'junctions')
@@ -723,13 +732,13 @@ class JunctionTrackGenerator:
                 strand = junction.strand
 
                 # Extract splice motif with variant information
-                motif = "unknown"
+                motif = 'unknown'
                 if self.genome_fasta:
                     try:
                         motif = extract_splice_motif(chrom, start, end, strand, self.genome_fasta, variant)
                     except (KeyError, IndexError, ValueError) as e:
-                        print(f"Error extracting motif for {chrom}:{start}-{end}: {e}")
-                        motif = "unknown"
+                        print(f'Error extracting motif for {chrom}:{start}-{end}: {e}')
+                        motif = 'unknown'
 
                 # Create junction ID that will be displayed as label
                 junction_id = f'motif={motif};uniquely_mapped={int(bed_score)}'
@@ -749,7 +758,6 @@ class JunctionTrackGenerator:
                 f.write(bed_line + '\n')
 
         return output_path
-
 
 
 def process_variant_with_globals(args):
@@ -778,9 +786,7 @@ def process_variant_with_globals(args):
     generated_files = []
     generated_files.extend(track_generator.generate_all_tracks(var, interval, variant_prediction, ontology))
     generated_files.extend(rna_track_generator.generate_all_tracks(var, interval, variant_prediction, ontology))
-    generated_files.extend(
-        usage_track_generator.generate_all_tracks(var, interval, variant_prediction, ontology)
-    )
+    generated_files.extend(usage_track_generator.generate_all_tracks(var, interval, variant_prediction, ontology))
     generated_files.extend(
         junction_track_generator.generate_junction_bed_tracks(var, interval, variant_prediction, ontology)
     )
@@ -835,9 +841,8 @@ def main(var_file: str, output_root: str, ontologies: list[str], genome_fasta_pa
             match_gene_strand=True,
         )
         filtered_scores = tidied_scores[
-            (tidied_scores['ontology_curie'].isin(ontologies)) &
-            (tidied_scores['raw_score'].values >= THRESHOLD)
-            ]
+            (tidied_scores['ontology_curie'].isin(ontologies)) & (tidied_scores['raw_score'].values >= THRESHOLD)
+        ]
 
         # If there are no scores above the threshold, skip to the next variant
         if filtered_scores.empty:
@@ -856,17 +861,12 @@ def main(var_file: str, output_root: str, ontologies: list[str], genome_fasta_pa
 
         # Create rows for each ontology-variant combination
         for ontology in filtered_scores['ontology_curie'].unique():
-            new_row = pd.DataFrame({
-                'interval': [interval],
-                'variant': [var],
-                'ontology': [ontology]
-            })
+            new_row = pd.DataFrame({'interval': [interval], 'variant': [var], 'ontology': [ontology]})
             variants_df = pd.concat([variants_df, new_row], ignore_index=True)
 
     if variants_df.empty:
         print('No variants to score after filtering. Exiting.')
         return None
-
 
     # Process each ontology
     all_generated_files = []
@@ -922,7 +922,7 @@ def main(var_file: str, output_root: str, ontologies: list[str], genome_fasta_pa
                     [writer_args] * len(variant_predictions),
                     [genome_fasta_path] * len(variant_predictions),  # Add this line
                     strict=False,
-                    )
+                )
             )
 
             num_processes = min(mp.cpu_count(), len(variant_args))
@@ -974,14 +974,11 @@ def main(var_file: str, output_root: str, ontologies: list[str], genome_fasta_pa
     return all_generated_files
 
 
-
 if __name__ == '__main__':
     parser = ArgumentParser(description='Generate BedGraph tracks for splice site variants')
     parser.add_argument('--var_file', help='Path to variant TSV file', required=True)
     parser.add_argument('--output_root', help='Root output directory', required=True)
-    parser.add_argument(
-        '--ontology', nargs='+', default=['UBERON:0001134', 'UBERON:0002113'] , help='Ontology terms'
-    )
-    parser.add_argument('--genome_fasta', help='Path to genome FASTA file (optional)', default="hg38.fa")
+    parser.add_argument('--ontology', nargs='+', default=['UBERON:0001134', 'UBERON:0002113'], help='Ontology terms')
+    parser.add_argument('--genome_fasta', help='Path to genome FASTA file (optional)', default='hg38.fa')
     args = parser.parse_args()
-    main(args.var_file, args.output_root, args.ontology,args.genome_fasta)
+    main(args.var_file, args.output_root, args.ontology, args.genome_fasta)

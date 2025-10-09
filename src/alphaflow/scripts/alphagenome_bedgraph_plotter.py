@@ -31,6 +31,7 @@ from alphagenome.data import genome
 from alphagenome.models import dna_client, variant_scorers
 from cloudpathlib.anypath import to_anypath
 from google.cloud import secretmanager
+
 # Load from JSON file
 
 with open('src/ontology_to_biosample_mapping.json') as file:
@@ -52,13 +53,14 @@ THRESHOLD = 0.01
 client = secretmanager.SecretManagerServiceClient()
 
 # Build the resource name of the secret version
-name = "projects/1051897107465/secrets/alphagenome_api_key/versions/latest"
-request = {"name": name}
+name = 'projects/1051897107465/secrets/alphagenome_api_key/versions/latest'
+request = {'name': name}
 # Access the secret version
 response = client.access_secret_version(request=request)
 
 # Return the secret payload as a string
-api_key=response.payload.data.decode("UTF-8")
+api_key = response.payload.data.decode('UTF-8')
+
 
 def load_variants_table(path: str) -> list[genome.Variant]:
     """Load variants from a TSV file.
@@ -92,6 +94,7 @@ def load_variants_table(path: str) -> list[genome.Variant]:
             )
     return variants
 
+
 class BedGraphWriter:
     """Handles creation and writing of BedGraph files with track metadata.
 
@@ -120,7 +123,7 @@ class BedGraphWriter:
 
         # Derive base directory name from var_file stem
         var_stem = var_file.split('/')[-1].split('.')[0]
-        self.bedgraph_dir = f"{self.output_root}/{var_stem}"
+        self.bedgraph_dir = f'{self.output_root}/{var_stem}'
 
         # Color mapping for track types
         self.track_colors = {
@@ -131,10 +134,11 @@ class BedGraphWriter:
 
     def get_output_path(self, variant, track_name: str, track_type: str, ontology: str, output_type: str) -> str:
         """Determine output path based on organization mode and output type."""
+
         def replace_spaces(text) -> str:
             """Replace spaces with underscores in text."""
             if text is None:
-                return "unknown"
+                return 'unknown'
             return str(text).replace(' ', '_')
 
         dir_mappings = {
@@ -146,11 +150,12 @@ class BedGraphWriter:
 
         if self.organization_mode == OrganizationMode.BY_VARIANT:
             # Group by sample (variant)
-            variant_dir = f"{self.bedgraph_dir}/{replace_spaces(variant)}"
-            ontology_dir_name = (f'{replace_spaces(ontology)}'
-                                 f':{replace_spaces(ontology_to_biosample.get(ontology, "unknown"))}')
-            ontology_dir = f"{variant_dir}/{ontology_dir_name}"
-            specific_dir = f"{ontology_dir}/{replace_spaces(dir_mappings.get(output_type, output_type))}"
+            variant_dir = f'{self.bedgraph_dir}/{replace_spaces(variant)}'
+            ontology_dir_name = (
+                f'{replace_spaces(ontology)}:{replace_spaces(ontology_to_biosample.get(ontology, "unknown"))}'
+            )
+            ontology_dir = f'{variant_dir}/{ontology_dir_name}'
+            specific_dir = f'{ontology_dir}/{replace_spaces(dir_mappings.get(output_type, output_type))}'
 
             if output_type == 'junctions':
                 filename = f'{replace_spaces(track_type)}_{replace_spaces(track_name)}.bed'
@@ -160,10 +165,10 @@ class BedGraphWriter:
                     if output_type == 'rna_seq'
                     else f'{replace_spaces(track_type)}_{replace_spaces(track_name)}.bedgraph'
                 )
-            return f"{specific_dir}/{filename}"
+            return f'{specific_dir}/{filename}'
 
         # BY_TRACK_TYPE
-        track_type_dir = f"{self.bedgraph_dir}/{replace_spaces(track_type)}"
+        track_type_dir = f'{self.bedgraph_dir}/{replace_spaces(track_type)}'
 
         if output_type == 'junctions':
             filename = f'{replace_spaces(variant)}_junctions_{replace_spaces(track_name)}.bed'
@@ -173,7 +178,7 @@ class BedGraphWriter:
                 if output_type == 'rna_seq'
                 else f'{replace_spaces(variant)}_{replace_spaces(track_name)}.bedgraph'
             )
-        return f"{track_type_dir}/{filename}"
+        return f'{track_type_dir}/{filename}'
 
     def write_bedgraph(
         self,
@@ -560,7 +565,6 @@ class JunctionTrackGenerator:
         """Generate a single BED track file for junctions."""
         output_path = self.writer.get_output_path(variant, track_name, track_type, ontology, 'junctions')
 
-
         with to_anypath(output_path).open('w') as f:
             # Write BED track header for sashimi visualization with score labels
             f.write(f'track type=bed name="Sashimi {track_type} {ontology}" ')
@@ -704,9 +708,8 @@ def main(var_file: str, output_root: str, ontologies: list[str], organization: s
             match_gene_strand=True,
         )
         filtered_scores = tidied_scores[
-            (tidied_scores['ontology_curie'].isin(ontologies)) &
-            (tidied_scores['raw_score'].values >= THRESHOLD)
-            ]
+            (tidied_scores['ontology_curie'].isin(ontologies)) & (tidied_scores['raw_score'].values >= THRESHOLD)
+        ]
 
         # If there are no scores above the threshold, skip to the next variant
         if filtered_scores.empty:
@@ -725,11 +728,7 @@ def main(var_file: str, output_root: str, ontologies: list[str], organization: s
 
         # Create rows for each ontology-variant combination
         for ontology in filtered_scores['ontology_curie'].unique():
-            new_row = pd.DataFrame({
-                'interval': [interval],
-                'variant': [var],
-                'ontology': [ontology]
-            })
+            new_row = pd.DataFrame({'interval': [interval], 'variant': [var], 'ontology': [ontology]})
             variants_df = pd.concat([variants_df, new_row], ignore_index=True)
 
     if variants_df.empty:
@@ -844,14 +843,15 @@ def main(var_file: str, output_root: str, ontologies: list[str], organization: s
     return all_generated_files
 
 
-
 if __name__ == '__main__':
     parser = ArgumentParser(description='Generate BedGraph tracks for splice site variants')
-    parser.add_argument('--var_file', help='Path to variant TSV file', default='gs://cpg-kidgen-test/alphagenome/100_genes.tsv')
-    parser.add_argument('--output_root', help='Root output directory', default='gs://cpg-kidgen-test/alphagenome/100_genes_test')
     parser.add_argument(
-        '--ontology', nargs='+', default=['UBERON:0001134', 'UBERON:0002113'] , help='Ontology terms'
+        '--var_file', help='Path to variant TSV file', default='gs://cpg-kidgen-test/alphagenome/100_genes.tsv'
     )
+    parser.add_argument(
+        '--output_root', help='Root output directory', default='gs://cpg-kidgen-test/alphagenome/100_genes_test'
+    )
+    parser.add_argument('--ontology', nargs='+', default=['UBERON:0001134', 'UBERON:0002113'], help='Ontology terms')
     parser.add_argument(
         '--organization',
         choices=['variant', 'track_type'],
